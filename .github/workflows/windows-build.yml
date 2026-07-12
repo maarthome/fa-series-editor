@@ -1,0 +1,36 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Check public tree
+        run: node Tools/check_public_tree.mjs
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build-ci
+          -G "Visual Studio 17 2022" -A x64
+          -DFA07_BUILD_PLUGIN=ON -DFA07_BUILD_TESTS=ON
+
+      - name: Build tests and VST3
+        run: >-
+          cmake --build build-ci --config Release
+          --target fa07_protocol_tests FA07Editor_VST3
+          --parallel 4
+
+      - name: Run tests
+        run: ctest --test-dir build-ci -C Release --output-on-failure

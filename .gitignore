@@ -1,0 +1,45 @@
+# Бизнес-контекст: скрытая папка с приватной инфой о проекте
+.business/
+
+# Секреты и переменные окружения
+.env
+.env.*
+*.pem
+*.key
+secrets.*
+credentials.*
+
+# Зависимости и сборки
+node_modules/
+dist/
+build/
+build-*/
+.vs/
+CMakeUserPresets.json
+*.vst3
+*.pdb
+.next/
+out/
+
+# Логи и кеши
+*.log
+.cache/
+.tools/
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Локальные AI-инструкции и внутренние рабочие материалы
+.claude/
+.mcp.json
+CLAUDE.md
+TEMPLATE-README.md
+plans/
+
+# Пользовательские/приватные каталоги тембров не входят в public repo
+tones.csv
+*.private.csv
+private-catalog/
