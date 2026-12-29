@@ -212,6 +212,14 @@ void ZoneGridPage::refresh()
     loading = false;
 }
 
+juce::Point<int> ZoneGridPage::preferredSize() const
+{
+    auto width = kZoneColumnWidth + 16;
+    for (const auto& column : columns)
+        width += column.width;
+    return { width, kHeaderHeight + rowCount * kRowHeight + 16 };
+}
+
 void ZoneGridPage::resized()
 {
     auto area = getLocalBounds().reduced(8);

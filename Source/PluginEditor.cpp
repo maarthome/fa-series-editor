@@ -197,6 +197,9 @@ Fantom0EditorAudioProcessorEditor::Fantom0EditorAudioProcessorEditor(Fantom0Edit
         reverbTypeCombo.addItem(juce::String(std::string(name)), typeIndex + 1);
     }
 
+    pageViewport.setScrollBarsShown(true, true);
+    pageViewport.setScrollBarThickness(10);
+    addChildComponent(pageViewport);
     buildPages();
 
     configureSlider(levelSlider, levelLabel, "Level");
@@ -268,6 +271,11 @@ Fantom0EditorAudioProcessorEditor::Fantom0EditorAudioProcessorEditor(Fantom0Edit
     refreshPortLists();
     refreshStatus();
     fantomLogChanged();
+
+    // Last, so that the knob page's controls - which configureSlider above
+    // makes visible - are hidden again when another tab is the active one.
+    setActiveTopTab(activeTopTab);
+
     startTimerHz(4);
 }
 
@@ -333,14 +341,12 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
                                 ZoneGridPage::RowMode rowMode = ZoneGridPage::RowMode::zones) {
         auto grid = std::make_unique<ZoneGridPage>(processor, std::move(columns), rowMode);
         auto* raw = grid.get();
-        addChildComponent(grid.get());
         pages.push_back({ topTab, std::move(name), std::move(grid), [raw] { raw->refresh(); } });
     };
     const auto addRows = [this](int topTab, juce::String name,
                                 Block block, std::vector<Group> groups) {
         auto page = std::make_unique<ParameterPage>(processor, block, std::move(groups));
         auto* raw = page.get();
-        addChildComponent(page.get());
         pages.push_back({ topTab, std::move(name), std::move(page), [raw] { raw->refresh(); } });
     };
 
@@ -454,7 +460,16 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
     // SELECTED ZONE keeps the original large-knob page; it has no component.
     pages.push_back({ 5, "Knobs", nullptr, {} });
 
-    setActiveTopTab(activeTopTab);
+}
+
+juce::Point<int> Fantom0EditorAudioProcessorEditor::activePreferredSize(
+    juce::Component* component) const
+{
+    if (auto* grid = dynamic_cast<ZoneGridPage*>(component))
+        return grid->preferredSize();
+    if (auto* rows = dynamic_cast<ParameterPage*>(component))
+        return rows->preferredSize();
+    return { 0, 0 };
 }
 
 std::vector<int> Fantom0EditorAudioProcessorEditor::pageIndicesForTopTab(int topTab) const
@@ -536,18 +551,29 @@ void Fantom0EditorAudioProcessorEditor::layOutTabContent()
     for (auto* control : knobPage)
         control->setVisible(showKnobs);
 
-    for (int index = 0; index < static_cast<int>(pages.size()); ++index) {
-        auto& page = pages[static_cast<std::size_t>(index)];
-        if (page.component == nullptr)
-            continue;
-        const auto selected = index == activeIndex;
-        page.component->setVisible(selected);
-        if (selected) {
-            page.component->setBounds(editorPanel);
-            if (page.refresh)
-                page.refresh();
-        }
+    auto* active = activeIndex >= 0
+        ? pages[static_cast<std::size_t>(activeIndex)].component.get()
+        : nullptr;
+
+    if (active == nullptr) {
+        pageViewport.setViewedComponent(nullptr, false);
+        pageViewport.setVisible(false);
+        return;
     }
+
+    pageViewport.setBounds(editorPanel);
+    pageViewport.setVisible(true);
+
+    // Size the page to what it needs, or to the panel when that is larger, so
+    // scroll bars appear only when the window is genuinely too small.
+    const auto preferred = activePreferredSize(active);
+    active->setSize(juce::jmax(preferred.x, editorPanel.getWidth() - 12),
+                    juce::jmax(preferred.y, editorPanel.getHeight() - 12));
+    if (pageViewport.getViewedComponent() != active)
+        pageViewport.setViewedComponent(active, false);
+
+    if (pages[static_cast<std::size_t>(activeIndex)].refresh)
+        pages[static_cast<std::size_t>(activeIndex)].refresh();
 }
 
 void Fantom0EditorAudioProcessorEditor::resized()
@@ -676,7 +702,10 @@ void Fantom0EditorAudioProcessorEditor::resized()
         }
     }
 
-    editorPanel = area.removeFromTop(juce::jmax(300, area.getHeight() - 232));
+    // Sixteen rows need about 530px. The log keeps a readable minimum and the
+    // grid takes the rest, so a default-size window shows the whole scene.
+    constexpr int kLogHeight = 132;
+    editorPanel = area.removeFromTop(juce::jmax(300, area.getHeight() - kLogHeight));
     layOutTabContent();
 
     auto editor = editorPanel.reduced(12);

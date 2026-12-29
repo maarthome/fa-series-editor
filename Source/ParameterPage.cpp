@@ -184,6 +184,14 @@ void ParameterPage::refresh()
     loading = false;
 }
 
+juce::Point<int> ParameterPage::preferredSize() const
+{
+    auto height = 24;
+    for (const auto& section : sections)
+        height += kSectionHeader + static_cast<int>(section.rows.size()) * kRowHeight + 8;
+    return { kLabelWidth + 260, height };
+}
+
 void ParameterPage::resized()
 {
     auto area = getLocalBounds().reduced(12);

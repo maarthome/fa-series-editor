@@ -33,6 +33,9 @@ public:
     /** Reloads every control from the processor's cached block bytes. */
     void refresh();
 
+    /** Height needed for every section and row, so the editor can scroll it. */
+    [[nodiscard]] juce::Point<int> preferredSize() const;
+
     void resized() override;
     void paint(juce::Graphics& graphics) override;
 

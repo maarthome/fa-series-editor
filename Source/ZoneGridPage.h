@@ -35,6 +35,10 @@ public:
 
     void refresh();
 
+    /** The size the grid needs to show every row and column without clipping.
+        The editor scrolls it when the window is smaller than this. */
+    [[nodiscard]] juce::Point<int> preferredSize() const;
+
     void resized() override;
     void paint(juce::Graphics& graphics) override;
 

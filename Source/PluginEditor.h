@@ -93,6 +93,9 @@ private:
     std::array<juce::TextButton, kTopTabCount> topTabButtons;
     std::vector<std::unique_ptr<juce::TextButton>> subTabButtons;
     std::vector<Page> pages;
+    // Pages are bigger than the panel on a small window, so they scroll
+    // rather than being clipped.
+    juce::Viewport pageViewport;
     int activeTopTab { 1 };
     int activeSubTab { 0 };
     juce::Rectangle<int> tabStrip;
@@ -103,6 +106,7 @@ private:
     void setActiveSubTab(int index);
     void layOutTabContent();
     [[nodiscard]] std::vector<int> pageIndicesForTopTab(int topTab) const;
+    [[nodiscard]] juce::Point<int> activePreferredSize(juce::Component*) const;
 
     juce::Slider levelSlider;
     juce::Slider panSlider;
