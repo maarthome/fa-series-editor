@@ -56,8 +56,17 @@ void appendTone(
         return;
 
     const auto index = storage.used++;
-    storage.names[index] = numberedLabel(prefix, ordinal, numberWidth);
-    storage.categories[index] = category;
+    // The slot ordinal alone says nothing about which tone it is, so each label
+    // also carries the raw bank-select tuple with the Program Change written
+    // the way Roland's Sound List prints it (1-based). That is arithmetic on
+    // MIDI values, not redistributed tone-name data, and it lets the list be
+    // matched against the Sound List by eye.
+    storage.names[index] = numberedLabel(prefix, ordinal, numberWidth)
+        + " - PC " + std::to_string(static_cast<unsigned>(midi.program) + 1u);
+    storage.categories[index] = std::string(category.empty() ? std::string_view {} : category)
+        + (category.empty() ? "" : " ")
+        + "MSB " + std::to_string(static_cast<unsigned>(midi.bankMsb))
+        + " LSB " + std::to_string(static_cast<unsigned>(midi.bankLsb));
     storage.entries[index] = {
         group,
         type,
@@ -126,7 +135,7 @@ static_assert(countBankGroupTones() == kCatalogSize,
         for (unsigned lsb = bank.firstBankLsb; lsb <= bank.lastBankLsb; lsb += bank.bankLsbStep) {
             for (unsigned program = 0; program < 128; ++program) {
                 appendTone(*storage, bank.group, bank.type,
-                           bank.prefix, bank.prefix, ordinal++, bank.numberWidth,
+                           bank.prefix, std::string_view {}, ordinal++, bank.numberWidth,
                            { bank.bankMsb,
                              static_cast<std::uint8_t>(lsb),
                              static_cast<std::uint8_t>(program) });

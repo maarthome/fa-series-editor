@@ -278,16 +278,24 @@ void testFactoryToneCatalog(TestRunner& tests)
                      && catalog[4991].midi == ToneTuple { 97, 70, 127 },
                  "model expansion banks step MSB 97 / LSB 64, 66, 68, 70");
 
-    tests.expect(catalog[0].name == "USER 001" && catalog[127].name == "USER 128",
-                 "User slots use generic three-digit labels");
-    tests.expect(catalog[128].name == "ZEN 0001" && catalog[4223].name == "ZEN 4096",
-                 "ZEN-Core slots use generic four-digit labels");
-    tests.expect(catalog[4224].name == "SN-A 001" && catalog[4351].name == "SN-A 128",
-                 "SN-A slots use generic three-digit labels");
-    tests.expect(catalog[4352].name == "VTW 001" && catalog[4479].name == "VTW 128",
-                 "ToneWheel slots use generic three-digit labels");
-    tests.expect(catalog[4480].name == "MDL 0001" && catalog[4991].name == "MDL 0512",
-                 "Model Expansion slots use generic four-digit labels");
+    tests.expect(catalog[0].name == "USER 001 - PC 1"
+                     && catalog[127].name == "USER 128 - PC 128",
+                 "User slots carry the slot number and 1-based Program Change");
+    tests.expect(catalog[128].name == "ZEN 0001 - PC 1"
+                     && catalog[4223].name == "ZEN 4096 - PC 128",
+                 "ZEN-Core slots carry the slot number and 1-based Program Change");
+    tests.expect(catalog[4224].name == "SN-A 001 - PC 1", "SN-A slots are labelled");
+    tests.expect(catalog[4352].name == "VTW 001 - PC 1", "ToneWheel slots are labelled");
+    tests.expect(catalog[4480].name == "MDL 0001 - PC 1", "Model Expansion slots are labelled");
+    tests.expect(catalog[128].category == "MSB 87 LSB 64"
+                     && catalog[4223].category == "MSB 87 LSB 95",
+                 "categories name the bank-select tuple");
+
+    // The entry a FANTOM reported for Zone 1 during hardware testing.
+    const auto* prA = findFactoryTone({ 87, 93, 60 });
+    tests.expect(prA != nullptr && prA->name == "ZEN 3773 - PC 61"
+                     && prA->category == "MSB 87 LSB 93",
+                 "87/93/60 resolves to the ZEN slot labelled with PC 61");
 
     const std::array<std::string_view, 5> genericPrefixes {
         "USER ", "ZEN ", "SN-A ", "VTW ", "MDL ",
@@ -302,12 +310,12 @@ void testFactoryToneCatalog(TestRunner& tests)
     tests.expect(allNamesAreGeneric, "public catalog exposes only generic numeric names");
 
     const auto* firstTone = findFactoryTone({ 87, 0, 0 });
-    tests.expect(firstTone != nullptr && firstTone->name == "USER 001",
+    tests.expect(firstTone != nullptr && firstTone->name == "USER 001 - PC 1",
                  "factory tuple lookup uses raw zero-based Program values");
     tests.expect(findFactoryTone({ 1, 2, 3 }) == nullptr,
                  "factory tuple lookup rejects an unlisted bank");
     const auto search = searchFactoryTones("user 001");
-    tests.expect(!search.empty() && search.front()->name == "USER 001",
+    tests.expect(!search.empty() && search.front()->name == "USER 001 - PC 1",
                  "factory catalog search is ASCII case-insensitive");
 
     // Invalid overlays are atomic and do not consume the one successful load.
@@ -317,7 +325,7 @@ void testFactoryToneCatalog(TestRunner& tests)
                      && invalidRange.errorLine == 2,
                  "CSV overlay rejects MIDI bytes above 127 with a line number");
     tests.expect(!factoryToneCsvOverlayApplied()
-                     && findFactoryTone({ 87, 0, 0 })->name == "USER 001",
+                     && findFactoryTone({ 87, 0, 0 })->name == "USER 001 - PC 1",
                  "invalid CSV leaves the generic catalog untouched");
 
     const auto malformedQuote = applyFactoryToneCsvOverlay(
@@ -393,13 +401,13 @@ void testFactoryToneCatalog(TestRunner& tests)
                      && overlaidFirst->group == originalGroup
                      && overlaidFirst->type == originalType,
                  "CSV overlay cannot mutate tuple, group, or type metadata");
-    tests.expect(catalog.front().name == "USER 001",
+    tests.expect(catalog.front().name == "USER 001 - PC 1",
                  "pre-overlay spans remain valid and immutable after publication");
 
     const auto alreadyApplied = applyFactoryToneCsvOverlay(
         "87,0,1,Replacement,Local\n");
     tests.expect(alreadyApplied.status == ToneCsvOverlayStatus::alreadyApplied
-                     && findFactoryTone({ 87, 0, 1 })->name == "USER 002",
+                     && findFactoryTone({ 87, 0, 1 })->name == "USER 002 - PC 2",
                  "only one successful CSV overlay can be applied");
     const auto overlaySearch = searchFactoryTones("user, patch");
     tests.expect(overlaySearch.size() == 1 && overlaySearch.front() == overlaidFirst,
