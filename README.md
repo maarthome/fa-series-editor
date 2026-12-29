@@ -47,7 +47,12 @@ and version bytes verbatim. What actually proves the instrument is a FANTOM-0 is
 `Pull`: a successful Temporary Scene read addressed with model ID
 `00 00 00 5B`.
 
-Because some units answer no Identity Request at all, **`Pull` does not require
+A FANTOM-08 running firmware 2.3 was observed replying with family code
+`5B 03`, member `00 01` and version `2.3`, at device ID 17. Roland publishes
+none of this, so the editor reports the bytes rather than matching against
+them, and treats any Roland reply as valid.
+
+Because a unit may answer no Identity Request at all, **`Pull` does not require
 an Identity Reply**. A DT1 returned from a Temporary Scene read confirms the
 instrument on its own, and the status line then reads "FANTOM confirmed by Scene
 read". `Push` still requires a confirmed device plus a valid pull, so the
@@ -202,7 +207,10 @@ build\Fantom0Probe_artefacts\Release\Fantom0Probe.exe --verify-shared-session
 
 ## Current limitations
 
-- Address map ported from the documentation; not yet verified against hardware.
+- Verified against a FANTOM-08: Scene Common, the Scene Name, Scene Zone 1 and
+  the tone tuple all read back correctly, and tone writes take effect and pass
+  read-back verification. The remaining zone parameters and Push are not yet
+  confirmed on hardware.
 - Drum-kit bank-select values are not included.
 - The ZEN-Core preset bank span is a superset and lists some empty slots.
 - Windows builds require MSVC; MinGW/MSYS2 is rejected by JUCE itself.

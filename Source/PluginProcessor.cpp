@@ -70,10 +70,10 @@ juce::String describeIdentity(const IdentityReply& identity)
         return juce::String::toHexString(static_cast<int>(value)).paddedLeft('0', 2).toUpperCase();
     };
 
-    return "Roland " + hex(identity.familyCode[0]) + " " + hex(identity.familyCode[1])
-        + " " + hex(identity.familyNumber[0]) + " " + hex(identity.familyNumber[1])
-        + " (v" + juce::String(static_cast<int>(identity.softwareRevision[0])) + "."
-        + juce::String(static_cast<int>(identity.softwareRevision[1])) + ")";
+    return hex(identity.familyCode[0]) + hex(identity.familyCode[1])
+        + hex(identity.familyNumber[0]) + hex(identity.familyNumber[1])
+        + " v" + juce::String(static_cast<int>(identity.softwareRevision[0])) + "."
+        + juce::String(static_cast<int>(identity.softwareRevision[1]));
 }
 
 // Snapshot provenance key. The FANTOM-0 Identity Reply is undocumented, so the
@@ -715,12 +715,11 @@ public:
         if (!currentIdentity)
             result.deviceText = "No FANTOM detected";
         else if (identityFromSceneRead)
-            result.deviceText = "FANTOM confirmed by Scene read / Device "
-                + juce::String(static_cast<int>(currentIdentity->deviceId) + 1)
-                + " / no Identity Reply";
+            result.deviceText = "Scene read / Dev "
+                + juce::String(static_cast<int>(currentIdentity->deviceId) + 1);
         else
             result.deviceText = describeIdentity(*currentIdentity)
-                + " / Device " + juce::String(static_cast<int>(currentIdentity->deviceId) + 1);
+                + " / Dev " + juce::String(static_cast<int>(currentIdentity->deviceId) + 1);
 
         if (identityInProgress)
             result.snapshotText = "Waiting for Identity Reply...";
