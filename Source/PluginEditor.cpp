@@ -197,6 +197,57 @@ Fantom0EditorAudioProcessorEditor::Fantom0EditorAudioProcessorEditor(Fantom0Edit
         reverbTypeCombo.addItem(juce::String(std::string(name)), typeIndex + 1);
     }
 
+    {
+        using Block = fantom0::blocks::BlockId;
+        using Group = ParameterPage::Group;
+
+        const std::array<const char*, kTabCount> tabNames {
+            "TONE & LEVEL", "PITCH", "FILTER & ENV", "MIDI RX", "SCALE TUNE", "SCENE"
+        };
+        for (int index = 0; index < kTabCount; ++index) {
+            auto& button = tabButtons[static_cast<std::size_t>(index)];
+            button.setButtonText(tabNames[static_cast<std::size_t>(index)]);
+            button.setClickingTogglesState(false);
+            button.onClick = [this, index] { setActiveTab(index); };
+            addAndMakeVisible(button);
+        }
+
+        tabPages[1] = std::make_unique<ParameterPage>(processor, Block::zone,
+            std::vector<Group> {
+                { "Tuning", { 0x09, 0x0A, 0x19 } },
+                { "Bend and portamento", { 0x0D, 0x28, 0x0E, 0x0F } },
+                { "Voice", { 0x0B, 0x0C, 0x27, 0x1A } }
+            });
+        tabPages[2] = std::make_unique<ParameterPage>(processor, Block::zone,
+            std::vector<Group> {
+                { "Filter and amp offsets", { 0x11, 0x12, 0x13, 0x14, 0x15 } },
+                { "Vibrato", { 0x16, 0x17, 0x18 } }
+            });
+        tabPages[3] = std::make_unique<ParameterPage>(processor, Block::zone,
+            std::vector<Group> {
+                { "Receive switches", { 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C,
+                                        0x3D, 0x3E, 0x3F, 0x40 } },
+                { "Curves", { 0x41, 0x42, 0x43 } }
+            });
+        tabPages[4] = std::make_unique<ParameterPage>(processor, Block::zone,
+            std::vector<Group> {
+                { "Scale", { 0x29, 0x2A } },
+                { "Per-note offset", { 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30,
+                                       0x31, 0x32, 0x33, 0x34, 0x35, 0x36 } }
+            });
+        tabPages[5] = std::make_unique<ParameterPage>(processor, Block::sceneCommon,
+            std::vector<Group> {
+                { "Scene", { 0x10, 0x12, 0x13 } }
+            });
+
+        for (auto& page : tabPages) {
+            if (page != nullptr) {
+                addChildComponent(page.get());
+                page->setVisible(false);
+            }
+        }
+    }
+
     configureSlider(levelSlider, levelLabel, "Level");
     configureSlider(panSlider, panLabel, "Pan");
     configureSlider(cutoffSlider, cutoffLabel, "Cutoff");
@@ -302,8 +353,58 @@ void Fantom0EditorAudioProcessorEditor::paint(juce::Graphics& graphics)
     drawPanel(graphics, connectionPanel, "Hardware connection - opening ports sends no data");
     drawPanel(graphics, zonePanel, "Track MIDI routing - choose one FANTOM Zone for this plug-in instance");
     drawPanel(graphics, tonePanel, "Tone browser - numeric catalog + optional local labels");
-    drawPanel(graphics, editorPanel, "Temporary Scene - large controls for the selected zone");
+    if (activeTab == 0)
+        drawPanel(graphics, editorPanel, "Temporary Scene - large controls for the selected zone");
     drawPanel(graphics, logPanel, "Diagnostic log");
+}
+
+void Fantom0EditorAudioProcessorEditor::setActiveTab(int index)
+{
+    activeTab = juce::jlimit(0, kTabCount - 1, index);
+    layOutTabContent();
+    repaint();
+}
+
+void Fantom0EditorAudioProcessorEditor::layOutTabContent()
+{
+    const auto accent = juce::Colour(0xff46d39a);
+    for (int index = 0; index < kTabCount; ++index) {
+        auto& button = tabButtons[static_cast<std::size_t>(index)];
+        const auto selected = index == activeTab;
+        button.setColour(juce::TextButton::buttonColourId,
+                         juce::Colour(selected ? 0xff16212e : 0xff101a26));
+        button.setColour(juce::TextButton::textColourOffId,
+                         selected ? accent : juce::Colour(0xff7d8fa3));
+    }
+
+    // Tab 0 is the original page: its controls are the editor's own children,
+    // so they are hidden rather than moved when another tab is in front.
+    const auto onFirstTab = activeTab == 0;
+    const std::array<juce::Component*, 11> firstTabControls {
+        &levelSlider, &panSlider, &cutoffSlider, &resonanceSlider, &attackSlider,
+        &decaySlider, &releaseSlider, &reverbSendSlider, &chorusSendSlider,
+        &muteButton, &levelLabel
+    };
+    for (auto* control : firstTabControls)
+        control->setVisible(onFirstTab);
+    const std::array<juce::Component*, 8> firstTabLabels {
+        &panLabel, &cutoffLabel, &resonanceLabel, &attackLabel, &decayLabel,
+        &releaseLabel, &reverbSendLabel, &chorusSendLabel
+    };
+    for (auto* label : firstTabLabels)
+        label->setVisible(onFirstTab);
+
+    for (int index = 0; index < kTabCount; ++index) {
+        auto* page = tabPages[static_cast<std::size_t>(index)].get();
+        if (page == nullptr)
+            continue;
+        const auto selected = index == activeTab;
+        page->setVisible(selected);
+        if (selected) {
+            page->setBounds(editorPanel);
+            page->refresh();
+        }
+    }
 }
 
 void Fantom0EditorAudioProcessorEditor::resized()
@@ -401,7 +502,17 @@ void Fantom0EditorAudioProcessorEditor::resized()
     toneResultCombo.setBounds(toneRow);
 
     area.removeFromTop(8);
-    editorPanel = area.removeFromTop(200);
+    // Tab strip sits directly above the panel it switches.
+    tabStrip = area.removeFromTop(30);
+    {
+        auto strip = tabStrip;
+        const auto width = strip.getWidth() / kTabCount;
+        for (auto& button : tabButtons)
+            button.setBounds(strip.removeFromLeft(width).reduced(1, 0));
+    }
+
+    editorPanel = area.removeFromTop(236);
+    layOutTabContent();
 
     auto editor = editorPanel.reduced(12);
     editor.removeFromTop(28);

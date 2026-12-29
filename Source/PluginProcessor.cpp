@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 
 #include "Core/FantomAddresses.h"
+#include "Core/FantomSceneBlocks.h"
 #include "Core/FantomMidiRouting.h"
 #include "Core/RolandFantomProtocol.h"
 #include "Midi/FantomMidiTransport.h"
@@ -164,6 +165,14 @@ public:
     struct ExpectedValue final {
         Address address;
         Byte value {};
+    };
+
+    // Raw bytes of each Scene block, exactly as the instrument returned them.
+    // The generated parameter table indexes into these, so a page can show any
+    // of the 303 Scene parameters without the processor knowing what they are.
+    struct BlockCache final {
+        Bytes data;
+        bool valid {};
     };
 
     Impl(Fantom0EditorAudioProcessor& ownerIn,
@@ -506,6 +515,22 @@ public:
             requestDeviceId(),
             fantom0::addresses::kSceneReverb,
             fantom0::addresses::kSceneReverbSize)));
+
+        // The deeper pages read from these. They do not gate Pull completion,
+        // which still keys off the Zone block exactly as before.
+        {
+            using namespace fantom0::blocks;
+            const std::array<BlockId, 4> extra {
+                BlockId::zoneEq, BlockId::zoneControl, BlockId::sceneCommon, BlockId::chorus
+            };
+            for (const auto id : extra) {
+                const auto info = blockInfo(id);
+                requests.push_back(makeMidiMessage(fantom0::protocol::buildRq1(
+                    requestDeviceId(),
+                    blockAddress(id, static_cast<std::size_t>(zone)),
+                    fantom0::protocol::Address::fromValue(info.blockSize))));
+            }
+        }
         if (!transport.enqueueSysExBatch(requests)) {
             releaseSharedHardwareOperation();
             setError("Could not queue Pull requests atomically");
@@ -951,6 +976,8 @@ private:
         }
         suppressParameterWritesOnThisThread = false;
 
+        static_cast<void>(cacheBlockFromDt1(message));
+
         bool handledFullBlock = false;
         for (int zone = 0; zone < 16; ++zone) {
             if (message.address == fantom0::addresses::sceneZone(static_cast<std::size_t>(zone))
@@ -1113,6 +1140,110 @@ private:
         return ok;
     }
 
+public:
+    [[nodiscard]] BlockCache* cacheFor(fantom0::blocks::BlockId id, int zone) noexcept
+    {
+        using fantom0::blocks::BlockId;
+        const auto index = static_cast<std::size_t>(juce::jlimit(0, 15, zone));
+        switch (id) {
+        case BlockId::zone: return &zoneCache[index];
+        case BlockId::zoneEq: return &zoneEqCache[index];
+        case BlockId::zoneControl: return &zoneControlCache[index];
+        case BlockId::sceneCommon: return &sceneCommonCache;
+        case BlockId::reverb: return &reverbCache;
+        case BlockId::chorus: return &chorusCache;
+        }
+        return nullptr;
+    }
+
+    [[nodiscard]] const BlockCache* cacheFor(fantom0::blocks::BlockId id, int zone) const noexcept
+    {
+        return const_cast<Impl*>(this)->cacheFor(id, zone);
+    }
+
+    // Stores a DT1 that covers a whole block. Returns true when it matched one.
+    bool cacheBlockFromDt1(const Dt1Message& message)
+    {
+        using namespace fantom0::blocks;
+        const std::array<BlockId, 6> all {
+            BlockId::zone, BlockId::zoneEq, BlockId::zoneControl,
+            BlockId::sceneCommon, BlockId::reverb, BlockId::chorus
+        };
+
+        for (const auto id : all) {
+            const auto info = blockInfo(id);
+            const auto zoneCount = info.perZone ? 16 : 1;
+            for (int zone = 0; zone < zoneCount; ++zone) {
+                if (message.address != blockAddress(id, static_cast<std::size_t>(zone)))
+                    continue;
+                // A short reply is a different block that happens to share an
+                // address, or a truncated read: neither should be cached.
+                if (message.data.size() < info.blockSize)
+                    return false;
+                auto* cache = cacheFor(id, zone);
+                if (cache == nullptr)
+                    return false;
+                cache->data = message.data;
+                cache->valid = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [[nodiscard]] bool sceneBlockValid(fantom0::blocks::BlockId id, int zone) const noexcept
+    {
+        const auto* cache = cacheFor(id, zone);
+        return cache != nullptr && cache->valid;
+    }
+
+    [[nodiscard]] int sceneParameterValue(fantom0::blocks::BlockId id, int zone,
+                                          std::uint32_t offset, std::uint8_t byteCount) const
+    {
+        const auto* cache = cacheFor(id, zone);
+        if (cache == nullptr || !cache->valid)
+            return 0;
+        return fantom0::blocks::decodeValue(cache->data, offset, byteCount);
+    }
+
+    // Writes one parameter straight into the Temporary Scene. There is no
+    // read-back here: this is the live-edit path, the same contract as Live
+    // Write on the automatable parameters.
+    bool writeSceneParameter(fantom0::blocks::BlockId id, int zone,
+                             std::uint32_t offset, std::uint8_t byteCount, int value)
+    {
+        const juce::ScopedLock metadataGuard(metadataLock);
+        if (!transport.isConnected() || !currentIdentity)
+            return false;
+
+        auto* cache = cacheFor(id, zone);
+        if (cache == nullptr || !cache->valid)
+            return false;
+
+        std::array<Byte, 8> encoded {};
+        const auto written = fantom0::blocks::encodeValue(
+            value, byteCount, std::span<Byte>(encoded.data(), encoded.size()));
+        if (written == 0)
+            return false;
+
+        const auto address = fantom0::blocks::blockAddress(
+            id, static_cast<std::size_t>(juce::jlimit(0, 15, zone))).advancedBy(offset);
+        if (!sendFrame(fantom0::protocol::buildDt1(
+                currentIdentity->deviceId, address,
+                std::span<const Byte>(encoded.data(), written))))
+            return false;
+
+        // Keep the cache in step so the page does not snap back before the
+        // next Pull.
+        for (std::size_t index = 0; index < written; ++index) {
+            const auto position = offset + index;
+            if (position < cache->data.size())
+                cache->data[position] = encoded[index];
+        }
+        return true;
+    }
+
+private:
     bool requireConnected(const juce::String& operation)
     {
         if (!transport.isConnected()) {
@@ -1331,6 +1462,13 @@ private:
     std::array<std::atomic<float>, kDirtySlotCount> dirtyDesiredValues {};
     juce::ListenerList<Fantom0EditorAudioProcessor::Listener> listeners;
     juce::StringArray logLines;
+    std::array<BlockCache, 16> zoneCache;
+    std::array<BlockCache, 16> zoneEqCache;
+    std::array<BlockCache, 16> zoneControlCache;
+    BlockCache sceneCommonCache;
+    BlockCache reverbCache;
+    BlockCache chorusCache;
+
     std::optional<IdentityReply> currentIdentity;
     bool identityFromSceneRead {};
     juce::String sceneName;
@@ -1474,6 +1612,26 @@ bool Fantom0EditorAudioProcessor::selectToneForSelectedPart(int msb, int lsb, in
     return impl_->selectTone(msb, lsb, rawProgram);
 }
 void Fantom0EditorAudioProcessor::panic() { impl_->sendPanic(); }
+
+bool Fantom0EditorAudioProcessor::sceneBlockValid(
+    fantom0::blocks::BlockId block, int zone) const
+{
+    return impl_->sceneBlockValid(block, zone);
+}
+
+int Fantom0EditorAudioProcessor::sceneParameterValue(
+    fantom0::blocks::BlockId block, int zone,
+    std::uint32_t offset, std::uint8_t byteCount) const
+{
+    return impl_->sceneParameterValue(block, zone, offset, byteCount);
+}
+
+bool Fantom0EditorAudioProcessor::writeSceneParameter(
+    fantom0::blocks::BlockId block, int zone,
+    std::uint32_t offset, std::uint8_t byteCount, int value)
+{
+    return impl_->writeSceneParameter(block, zone, offset, byteCount, value);
+}
 
 void Fantom0EditorAudioProcessor::setSelectedZoneIndex(int zone) { impl_->setSelectedPart(zone); }
 int Fantom0EditorAudioProcessor::selectedZoneIndex() const noexcept { return impl_->getSelectedPart(); }

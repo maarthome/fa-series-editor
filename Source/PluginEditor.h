@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/FantomToneCatalog.h"
+#include "ParameterPage.h"
 #include "PluginProcessor.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -76,6 +77,16 @@ private:
     juce::TextButton toneNextButton { ">" };
     juce::Label tonePositionLabel;
     juce::TextButton toneLoadButton { "Load Tone" };
+
+    // Tabs. Tab 0 keeps the original large-knob page exactly as it was; the
+    // rest are generated from the address-map table.
+    static constexpr int kTabCount = 6;
+    std::array<juce::TextButton, kTabCount> tabButtons;
+    std::array<std::unique_ptr<ParameterPage>, kTabCount> tabPages;
+    int activeTab { 0 };
+    juce::Rectangle<int> tabStrip;
+    void setActiveTab(int index);
+    void layOutTabContent();
 
     juce::Slider levelSlider;
     juce::Slider panSlider;

@@ -83,6 +83,8 @@ if(FANTOM0_BUILD_PLUGIN)
         Source/PluginProcessor.h
         Source/PluginEditor.cpp
         Source/PluginEditor.h
+        Source/ParameterPage.cpp
+        Source/ParameterPage.h
         Source/Midi/FantomMidiTransport.cpp
         Source/Midi/FantomMidiTransport.h)
 

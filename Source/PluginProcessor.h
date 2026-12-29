@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Core/FantomSceneBlocks.h"
+
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -107,6 +109,15 @@ public:
     void pushSelectedSnapshotToDevice();
     bool selectToneForSelectedPart(int msb, int lsb, int rawProgram);
     void panic();
+
+    // Deep Scene parameters: everything in the generated table that is not an
+    // automatable plug-in parameter. Values are read from the raw block bytes
+    // the instrument returned, and written straight to the Temporary Scene.
+    [[nodiscard]] bool sceneBlockValid(fantom0::blocks::BlockId block, int zone) const;
+    [[nodiscard]] int sceneParameterValue(fantom0::blocks::BlockId block, int zone,
+                                          std::uint32_t offset, std::uint8_t byteCount) const;
+    bool writeSceneParameter(fantom0::blocks::BlockId block, int zone,
+                             std::uint32_t offset, std::uint8_t byteCount, int value);
 
     void setSelectedZoneIndex(int zeroBasedPart);
     [[nodiscard]] int selectedZoneIndex() const noexcept;
