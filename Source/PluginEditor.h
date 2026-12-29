@@ -2,6 +2,7 @@
 
 #include "Core/FantomToneCatalog.h"
 #include "ParameterPage.h"
+#include "ZoneGridPage.h"
 #include "PluginProcessor.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -78,15 +79,30 @@ private:
     juce::Label tonePositionLabel;
     juce::TextButton toneLoadButton { "Load Tone" };
 
-    // Tabs. Tab 0 keeps the original large-knob page exactly as it was; the
-    // rest are generated from the address-map table.
-    static constexpr int kTabCount = 6;
-    std::array<juce::TextButton, kTabCount> tabButtons;
-    std::array<std::unique_ptr<ParameterPage>, kTabCount> tabPages;
-    int activeTab { 0 };
+    // Two levels of tabs, as a 16-zone workstation wants: a top row for the
+    // area and a second row for the page within it. Every page but the
+    // original knob page is generated from the address-map table.
+    struct Page final {
+        int topTab {};
+        juce::String subName;
+        std::unique_ptr<juce::Component> component;   // null = the knob page
+        std::function<void()> refresh;
+    };
+
+    static constexpr int kTopTabCount = 5;
+    std::array<juce::TextButton, kTopTabCount> topTabButtons;
+    std::vector<std::unique_ptr<juce::TextButton>> subTabButtons;
+    std::vector<Page> pages;
+    int activeTopTab { 1 };
+    int activeSubTab { 0 };
     juce::Rectangle<int> tabStrip;
-    void setActiveTab(int index);
+    juce::Rectangle<int> subTabStrip;
+
+    void buildPages();
+    void setActiveTopTab(int index);
+    void setActiveSubTab(int index);
     void layOutTabContent();
+    [[nodiscard]] std::vector<int> pageIndicesForTopTab(int topTab) const;
 
     juce::Slider levelSlider;
     juce::Slider panSlider;
