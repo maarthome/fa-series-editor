@@ -363,8 +363,9 @@ void Fantom0EditorAudioProcessorEditor::paint(juce::Graphics& graphics)
     graphics.fillRect(getLocalBounds());
 
     drawPanel(graphics, connectionPanel, "Hardware connection - opening ports sends no data");
-    drawPanel(graphics, zonePanel, "Track MIDI routing - choose one FANTOM Zone for this plug-in instance");
-    drawPanel(graphics, tonePanel, "Tone browser - numeric catalog + optional local labels");
+    drawPanel(graphics, zonePanel, "Select the zone to edit - also this plug-in instance's MIDI target");
+    if (!tonePanel.isEmpty())
+        drawPanel(graphics, tonePanel, "Tone for this zone");
     const auto indices = pageIndicesForTopTab(activeTopTab);
     const auto onKnobPage = activeSubTab < static_cast<int>(indices.size())
         && pages[static_cast<std::size_t>(indices[static_cast<std::size_t>(activeSubTab)])]
@@ -376,12 +377,20 @@ void Fantom0EditorAudioProcessorEditor::paint(juce::Graphics& graphics)
 
 void Fantom0EditorAudioProcessorEditor::buildPages()
 {
+    constexpr int kScene = 0;
+    constexpr int kZone = 1;
+    constexpr int kPartial = 2;
+
     using Block = fantom0::blocks::BlockId;
     using Column = ZoneGridPage::Column;
     using Group = ParameterPage::Group;
 
+    // Scope first, screens second. A zone is not a smaller scene and a
+    // partial is not a smaller zone: each level has its own selector and its
+    // own set of screens, so the question "what am I editing" is answered by
+    // the top row before any screen is chosen.
     const std::array<const char*, kTopTabCount> topNames {
-        "COMMON", "ZONES", "EFFECTS", "ZONE CONTROL", "TONE", "SELECTED ZONE"
+        "SCENE", "ZONE", "PARTIAL"
     };
     for (int index = 0; index < kTopTabCount; ++index) {
         auto& button = topTabButtons[static_cast<std::size_t>(index)];
@@ -404,10 +413,10 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
     };
 
     // COMMON
-    addRows(0, "Scene", Block::sceneCommon, { { "Scene", { 0x10, 0x12, 0x13 } } });
+    addRows(kScene, "Scene common", Block::sceneCommon, { { "Scene", { 0x10, 0x12, 0x13 } } });
 
     // ZONES - all 16 zones as rows, one sub-page per parameter family.
-    addGrid(1, "Main", {
+    addGrid(kScene, "Zones", {
         { Block::zone, 0x04, "Rx Sw", 74 },   { Block::zone, 0x05, "Mute", 78 },
         { Block::zone, 0x07, "Volume", 86 },  { Block::zone, 0x08, "Pan", 86 },
         { Block::zone, 0x03, "MIDI Ch", 86 }, { Block::zone, 0x27, "Voice Assign", 92 },
@@ -415,14 +424,14 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
         { Block::zone, 0x1A, "Vel Sens", 86 }, { Block::zone, 0x25, "Output", 82 },
         { Block::zone, 0x23, "Chorus", 86 },  { Block::zone, 0x24, "Reverb", 86 }
     });
-    addGrid(1, "EQ", {
+    addGrid(kScene, "Zone EQ", {
         { Block::zoneEq, 0x00, "Input Gain", 92 }, { Block::zoneEq, 0x01, "Low Gain", 88 },
         { Block::zoneEq, 0x02, "Mid Freq", 88 },   { Block::zoneEq, 0x03, "Mid Gain", 88 },
         { Block::zoneEq, 0x04, "Mid Q", 84 },      { Block::zoneEq, 0x05, "High Freq", 90 },
         { Block::zoneEq, 0x06, "High Gain", 90 },  { Block::zoneEq, 0x07, "Low Freq", 88 },
         { Block::zoneEq, 0x08, "EQ Sw", 76 }
     });
-    addGrid(1, "Pitch / Vibrato", {
+    addGrid(kScene, "Pitch / vibrato", {
         { Block::zone, 0x19, "Octave", 84 },   { Block::zone, 0x09, "Coarse", 84 },
         { Block::zone, 0x0A, "Fine", 84 },     { Block::zone, 0x0D, "Bend Range", 94 },
         { Block::zone, 0x28, "Bend Mode", 90 }, { Block::zone, 0x43, "Bend Hold", 86 },
@@ -430,7 +439,7 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
         { Block::zone, 0x16, "Vib Rate", 86 }, { Block::zone, 0x17, "Vib Depth", 88 },
         { Block::zone, 0x18, "Vib Delay", 88 }
     });
-    addGrid(1, "Scales", {
+    addGrid(kScene, "Scales", {
         { Block::zone, 0x29, "Scale Type", 104 }, { Block::zone, 0x2A, "Key", 76 },
         { Block::zone, 0x2B, "C", 72 },  { Block::zone, 0x2C, "C#", 72 },
         { Block::zone, 0x2D, "D", 72 },  { Block::zone, 0x2E, "D#", 72 },
@@ -439,7 +448,7 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
         { Block::zone, 0x33, "G#", 72 }, { Block::zone, 0x34, "A", 72 },
         { Block::zone, 0x35, "A#", 72 }, { Block::zone, 0x36, "B", 72 }
     });
-    addGrid(1, "Offsets / MIDI Filters", {
+    addGrid(kScene, "Offsets / filters", {
         { Block::zone, 0x11, "Cutoff", 82 },  { Block::zone, 0x12, "Reson", 82 },
         { Block::zone, 0x13, "Attack", 82 },  { Block::zone, 0x14, "Decay", 82 },
         { Block::zone, 0x15, "Release", 82 }, { Block::zone, 0x37, "Rx PC", 72 },
@@ -451,8 +460,8 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
     });
 
     // EFFECTS
-    addRows(2, "Reverb", Block::reverb, { { "Reverb", { 0x00, 0x01, 0x02 } } });
-    addRows(2, "Chorus", Block::chorus, { { "Chorus", { 0x00, 0x01, 0x02, 0x03 } } });
+    addRows(kScene, "Reverb", Block::reverb, { { "Reverb", { 0x00, 0x01, 0x02 } } });
+    addRows(kScene, "Chorus", Block::chorus, { { "Chorus", { 0x00, 0x01, 0x02, 0x03 } } });
 
     // ZONE CONTROL - this block's 72 parameters are chunked rather than
     // hand-grouped, so everything in it is reachable right away.
@@ -464,12 +473,12 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
         for (const auto& parameter : info.parameters) {
             columns.push_back({ Block::zoneControl, parameter.offset, {}, 92 });
             if (static_cast<int>(columns.size()) == perPage) {
-                addGrid(3, "Page " + juce::String(pageNumber++), std::move(columns));
+                addGrid(kScene, "Zone control " + juce::String(pageNumber++), std::move(columns));
                 columns.clear();
             }
         }
         if (!columns.empty())
-            addGrid(3, "Page " + juce::String(pageNumber), std::move(columns));
+            addGrid(kScene, "Zone control " + juce::String(pageNumber), std::move(columns));
     }
 
     // TONE - the Temporary Z-Core Tone of the selected zone. Partial-scoped
@@ -478,19 +487,19 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
     {
         auto notice = std::make_unique<EngineNotice>(processor);
         auto* raw = notice.get();
-        pages.push_back({ 4, "Engine", std::move(notice), [raw] { raw->refresh(); } });
+        pages.push_back({ kZone, "Engine", std::move(notice), [raw] { raw->refresh(); } });
     }
-    addRows(4, "Tone Common", Block::toneCommon, { { "Tone", { 0x10, 0x11, 0x12 } } });
-    addRows(4, "Mix Table", Block::tonePmt, { { "Partial Mix Table", { 0x00, 0x01 } } });
+    addRows(kZone, "Tone common", Block::toneCommon, { { "Tone", { 0x10, 0x11, 0x12 } } });
+    addRows(kZone, "Mix table", Block::tonePmt, { { "Partial Mix Table", { 0x00, 0x01 } } });
     {
         auto page = std::make_unique<EnvelopePage>(processor);
         auto* raw = page.get();
-        pages.push_back({ 4, "Envelopes", std::move(page), [raw] { raw->refresh(); } });
+        pages.push_back({ kPartial, "Envelopes", std::move(page), [raw] { raw->refresh(); } });
     }
     {
         auto page = std::make_unique<LfoPage>(processor);
         auto* raw = page.get();
-        pages.push_back({ 4, "LFOs", std::move(page), [raw] { raw->refresh(); } });
+        pages.push_back({ kPartial, "LFOs", std::move(page), [raw] { raw->refresh(); } });
     }
     {
         // One page per section of the partial, named for what it holds.
@@ -522,7 +531,7 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
                     ? name
                     : name + " " + juce::String(pageNumber) + "/" + juce::String(total);
                 ++pageNumber;
-                addGrid(4, title, std::move(slice), ZoneGridPage::RowMode::partials);
+                addGrid(kPartial, title, std::move(slice), ZoneGridPage::RowMode::partials);
             }
         };
 
@@ -548,7 +557,7 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
                     ? prefix
                     : prefix + " " + juce::String(pageNumber);
                 ++pageNumber;
-                addGrid(4, name, std::move(columns), ZoneGridPage::RowMode::partials);
+                addGrid(kPartial, name, std::move(columns), ZoneGridPage::RowMode::partials);
                 columns.clear();
             };
             for (const auto& parameter : info.parameters) {
@@ -564,7 +573,7 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
     }
 
     // SELECTED ZONE keeps the original large-knob page; it has no component.
-    pages.push_back({ 5, "Knobs", nullptr, {} });
+    pages.push_back({ kZone, "Zone general", nullptr, {} });
 
 }
 
@@ -601,7 +610,7 @@ void Fantom0EditorAudioProcessorEditor::setActiveTopTab(int index)
 
     // The tone blocks are about 2 KB and only these pages need them, so they
     // are read when the tab is opened rather than on every Pull.
-    if (activeTopTab == 4) {
+    if (activeTopTab == 1 || activeTopTab == 2) {
         if (!processor.selectedZoneToneLoaded())
             processor.pullSelectedZoneTone();
         // Land on the notice rather than on empty grids when this zone's tone
@@ -650,6 +659,14 @@ void Fantom0EditorAudioProcessorEditor::layOutTabContent()
         subTabButtons[index]->setColour(juce::TextButton::textColourOffId,
                                         selected ? accent : juce::Colour(0xff7d8fa3));
     }
+
+    const std::array<juce::Component*, 7> toneBrowser {
+        &toneGroupCombo, &toneSearchEditor, &toneResultCombo, &tonePreviousButton,
+        &toneNextButton, &tonePositionLabel, &toneLoadButton
+    };
+    for (auto* control : toneBrowser)
+        control->setVisible(activeTopTab == 1);
+    currentToneLabel.setVisible(activeTopTab == 1);
 
     const auto indices = pageIndicesForTopTab(activeTopTab);
     const auto activeIndex = (activeSubTab >= 0 && activeSubTab < static_cast<int>(indices.size()))
@@ -767,7 +784,10 @@ void Fantom0EditorAudioProcessorEditor::resized()
     panicButton.setBounds(actionRow.removeFromRight(85).reduced(0, 4));
 
     area.removeFromTop(8);
-    tonePanel = area.removeFromTop(108);
+    // Choosing which tone a zone plays is a zone-level act, so the browser
+    // lives in the ZONE scope rather than taking 108px from every screen.
+    const auto showToneBrowser = activeTopTab == 1;
+    tonePanel = showToneBrowser ? area.removeFromTop(108) : juce::Rectangle<int>();
     auto tone = tonePanel.reduced(12);
     tone.removeFromTop(25);
     auto currentToneRow = tone.removeFromTop(24);
