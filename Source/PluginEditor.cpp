@@ -146,6 +146,11 @@ enum PartialSection {
 
 } // namespace
 
+namespace {
+// How much of the editor panel the zone's large controls keep.
+constexpr int kKnobBandHeight = 236;
+}
+
 Fantom0EditorAudioProcessorEditor::Fantom0EditorAudioProcessorEditor(Fantom0EditorAudioProcessor& processorIn)
     : AudioProcessorEditor(&processorIn), processor(processorIn)
 {
@@ -370,8 +375,20 @@ void Fantom0EditorAudioProcessorEditor::paint(juce::Graphics& graphics)
     const auto onKnobPage = activeSubTab < static_cast<int>(indices.size())
         && pages[static_cast<std::size_t>(indices[static_cast<std::size_t>(activeSubTab)])]
                .component == nullptr;
-    if (onKnobPage)
-        drawPanel(graphics, editorPanel, "Temporary Scene - large controls for the selected zone");
+    if (activeTopTab == 1) {
+        const auto engine = processor.selectedZoneEngine();
+        const auto zoneName = "Zone " + juce::String(processor.selectedZoneIndex() + 1);
+        const auto engineText = juce::String(std::string(
+            fantom0::engines::engineName(engine)));
+        const auto heading = engine == fantom0::engines::ToneEngine::unknown
+            ? zoneName + " - pull the scene to read which tone it plays"
+            : (fantom0::engines::engineIsEditable(engine)
+                   ? zoneName + " - " + engineText + " tone"
+                   : zoneName + " - " + engineText
+                         + " tone, which this editor cannot edit");
+        drawPanel(graphics, editorPanel.withHeight(
+                      juce::jmin(editorPanel.getHeight(), kKnobBandHeight)), heading);
+    }
     drawPanel(graphics, logPanel, "Diagnostic log");
 }
 
@@ -502,13 +519,12 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
     // TONE - the Temporary Z-Core Tone of the selected zone. Partial-scoped
     // blocks use the same grid with partials as rows, so the four partials of
     // a tone are compared the way sixteen zones are.
-    {
-        auto notice = std::make_unique<EngineNotice>(processor);
-        auto* raw = notice.get();
-        pages.push_back({ kZone, "Engine", std::move(notice), [raw] { raw->refresh(); } });
-    }
-    addRows(kZone, "Tone common", Block::toneCommon, { { "Tone", { 0x10, 0x11, 0x12 } } });
-    addRows(kZone, "Mix table", Block::tonePmt, { { "Partial Mix Table", { 0x00, 0x01 } } });
+    // One screen for the zone: its large controls stay at the top and the
+    // tone's own settings sit under them, rather than being three tabs.
+    addRows(kZone, "Zone", Block::toneCommon, {
+        { "Tone common", { 0x10, 0x11, 0x12 } },
+        { "Partial mix table", { 0x00, 0x01 }, Block::tonePmt }
+    });
     {
         auto page = std::make_unique<EnvelopePage>(processor);
         auto* raw = page.get();
@@ -591,7 +607,6 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
     }
 
     // SELECTED ZONE keeps the original large-knob page; it has no component.
-    pages.push_back({ kZone, "Zone general", nullptr, {} });
 
 }
 
@@ -628,6 +643,24 @@ void Fantom0EditorAudioProcessorEditor::setActiveTopTab(int index)
 
     // The tone blocks are about 2 KB and only these pages need them, so they
     // are read when the tab is opened rather than on every Pull.
+    if (activeTopTab == 1) {
+        // Opening the zone screen, point the filter at the group this zone's
+        // tone is actually in, rather than leaving it on "All tones".
+        const auto tone = processor.selectedZoneTone();
+        const auto group = [msb = tone.msb]() {
+            switch (msb) {
+            case 87: return 3;   // ZEN-Core preset
+            case 93: case 101: return 3;
+            case 89: return 4;   // SN Acoustic
+            case 91: return 5;   // Virtual ToneWheel
+            case 97: return 6;   // Model Expansion
+            default: return 1;   // All tones
+            }
+        }();
+        const auto user = tone.msb == 87 && tone.lsb == 0;
+        toneGroupCombo.setSelectedId(user ? 2 : group, juce::sendNotificationSync);
+    }
+
     if (activeTopTab == 1 || activeTopTab == 2) {
         if (!processor.selectedZoneToneLoaded())
             processor.pullSelectedZoneTone();
@@ -693,8 +726,7 @@ void Fantom0EditorAudioProcessorEditor::layOutTabContent()
 
     // The original knob page is made of the editor's own children, so it is
     // hidden rather than moved when another page is in front.
-    const auto showKnobs = activeIndex >= 0
-        && pages[static_cast<std::size_t>(activeIndex)].component == nullptr;
+    const auto showKnobs = activeTopTab == 1;
     const std::array<juce::Component*, 19> knobPage {
         &levelSlider, &panSlider, &cutoffSlider, &resonanceSlider, &attackSlider,
         &decaySlider, &releaseSlider, &reverbSendSlider, &chorusSendSlider, &muteButton,
@@ -714,7 +746,10 @@ void Fantom0EditorAudioProcessorEditor::layOutTabContent()
         return;
     }
 
-    pageViewport.setBounds(editorPanel);
+    // In the zone scope the large controls keep a band at the top of the
+    // panel and the page takes what is left.
+    pageViewport.setBounds(showKnobs ? editorPanel.withTrimmedTop(kKnobBandHeight)
+                                     : editorPanel);
     pageViewport.setVisible(true);
 
     // Size the page to what it needs, or to the panel when that is larger, so
@@ -816,7 +851,10 @@ void Fantom0EditorAudioProcessorEditor::resized()
     // squeeze them to unreadable slivers, so the strip wraps instead.
     constexpr int kMaxTabsPerRow = 9;
     constexpr int kSubTabRowHeight = 26;
-    const auto subTabCount = static_cast<int>(subTabButtons.size());
+    const auto subTabCount = static_cast<int>(subTabButtons.size()) > 1
+        ? static_cast<int>(subTabButtons.size()) : 0;
+    for (std::size_t index = 0; index < subTabButtons.size(); ++index)
+        subTabButtons[index]->setVisible(subTabButtons.size() > 1);
     const auto subTabRows = subTabCount <= kMaxTabsPerRow
         ? 1
         : (subTabCount + kMaxTabsPerRow - 1) / kMaxTabsPerRow;
@@ -866,7 +904,8 @@ void Fantom0EditorAudioProcessorEditor::resized()
     editorPanel = area.removeFromTop(juce::jmax(300, area.getHeight() - kLogHeight));
     layOutTabContent();
 
-    auto editor = editorPanel.reduced(12);
+    auto editor = editorPanel.withHeight(juce::jmin(editorPanel.getHeight(),
+                                                    kKnobBandHeight)).reduced(12);
     editor.removeFromTop(28);
     auto knobRow = editor;
     auto placeSlider = [](juce::Rectangle<int>& row, int columnsRemaining,
