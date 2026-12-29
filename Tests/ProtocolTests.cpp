@@ -1,5 +1,6 @@
 #include "Core/FantomAddresses.h"
 #include "Core/FantomMidiRouting.h"
+#include "Core/FantomParameterTable.h"
 #include "Core/FantomToneCatalog.h"
 #include "Core/RolandFantomProtocol.h"
 
@@ -214,6 +215,62 @@ void testToneSelectionAddressAndFrame(TestRunner& tests)
         tests.expect(message->data == Bytes { 87, 0, 0 },
                      "tone tuple stores PC as a zero-based byte");
     }
+}
+
+// The generated table and the hand-written addresses must never drift apart.
+// Every offset below was confirmed on a FANTOM-08 before the table existed.
+void testGeneratedParameterTable(TestRunner& tests)
+{
+    using namespace fantom0::params;
+
+    const auto find = [](std::uint32_t offset) -> const Parameter* {
+        for (const auto& entry : kSceneZone) {
+            if (entry.offset == offset)
+                return &entry;
+        }
+        return nullptr;
+    };
+
+    const std::array<std::pair<std::uint32_t, std::string_view>, 8> expected {{
+        { 0x00, "Tone Bank Select MSB" }, { 0x02, "Tone Program Change" },
+        { 0x03, "Receive Channel" },      { 0x04, "Zone Receive Switch" },
+        { 0x07, "Zone Level" },           { 0x11, "Zone Cutoff Offset" },
+        { 0x14, "Zone Decay Time Offset" }, { 0x24, "Zone Reverb Send Level" },
+    }};
+    for (const auto& [offset, name] : expected) {
+        const auto* entry = find(offset);
+        tests.expect(entry != nullptr && entry->name.starts_with(name),
+                     "generated Scene Zone table matches the hand-written offset");
+    }
+
+    tests.expect(fantom0::addresses::kZoneLevelOffset.value() == find(0x07)->offset,
+                 "hand-written Zone Level offset equals the generated one");
+    tests.expect(fantom0::addresses::kZoneReverbSendOffset.value() == find(0x24)->offset,
+                 "hand-written Reverb Send offset equals the generated one");
+
+    // Zone Portamento Time is split across two nibbles at 0x0F; treating it as
+    // a single byte would send a wrong value to the instrument.
+    const auto* portamento = find(0x0F);
+    tests.expect(portamento != nullptr && portamento->byteCount == 2
+                     && portamento->maximum == 128,
+                 "nibbled Zone Portamento Time spans two bytes");
+
+    tests.expect(kSceneZone.size() == 57 && kSceneCommon.size() == 118
+                     && kZoneControl.size() == 72 && kZoneEq.size() == 9
+                     && kReverb.size() == 23 && kChorus.size() == 24,
+                 "generated Scene block sizes are as parsed");
+
+    const auto everyEntrySane = [](const auto& table) {
+        for (const auto& entry : table) {
+            if (entry.name.empty() || entry.maximum < entry.minimum || entry.byteCount == 0)
+                return false;
+        }
+        return true;
+    };
+    tests.expect(everyEntrySane(kSceneZone) && everyEntrySane(kSceneCommon)
+                     && everyEntrySane(kZoneControl) && everyEntrySane(kZoneEq)
+                     && everyEntrySane(kReverb) && everyEntrySane(kChorus),
+                 "every generated parameter has a name and a valid range");
 }
 
 void testFactoryToneCatalog(TestRunner& tests)
@@ -644,6 +701,7 @@ int main()
     testZone1Rq1Frame(tests);
     testEnvelopeOffsetAddressesAndFrames(tests);
     testToneSelectionAddressAndFrame(tests);
+    testGeneratedParameterTable(tests);
     testFactoryToneCatalog(tests);
     testBase128AddressRollover(tests);
     testMidiChannelStatusRouting(tests);

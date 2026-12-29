@@ -13,6 +13,7 @@ add_library(fantom0_protocol STATIC
     Source/Core/RolandFantomProtocol.cpp
     Source/Core/RolandFantomProtocol.h
     Source/Core/FantomAddresses.h
+    Source/Core/FantomParameterTable.h
     Source/Core/FantomToneCatalog.cpp
     Source/Core/FantomToneCatalog.h)
 

@@ -19,6 +19,10 @@ RANGE = re.compile(r'^(?P<name>.*?)\s*\((?P<lo>-?\d+)\s*-\s*(?P<hi>-?\d+)\)\s*$'
 
 blocks, index, current = {}, [], None
 pending = None
+# A "#"-marked row with no description starts a value split across several
+# nibbles; the following rows continue it and the named row ends it. Writing
+# only the named row's byte would send a wrong value to the instrument.
+nib_start, nib_rows = None, 0
 
 def flush():
     global pending
@@ -44,15 +48,27 @@ for raw in body.splitlines():
     if m and current:
         flush()
         desc = m.group('desc')
-        if not desc or desc == 'Reserved':
-            # a nibble continuation line or a reserved byte
-            if desc == 'Reserved':
-                pending = {'offset': m.group('off'), 'name': 'Reserved',
-                           'bits': m.group('bits'), 'nibbled': bool(m.group('nib')),
-                           'reserved': True, 'labels': []}
+        if not desc:
+            if m.group('nib'):
+                nib_start, nib_rows = m.group('off'), 1
+            elif nib_start is not None:
+                nib_rows += 1
             continue
-        entry = {'offset': m.group('off'), 'bits': m.group('bits'),
-                 'nibbled': bool(m.group('nib')), 'labels': []}
+        if desc == 'Reserved':
+            pending = {'offset': m.group('off'), 'name': 'Reserved',
+                       'bits': m.group('bits'), 'bytes': 1,
+                       'reserved': True, 'labels': []}
+            nib_start, nib_rows = None, 0
+            continue
+        entry = {'offset': m.group('off'), 'bits': m.group('bits'), 'labels': []}
+        if nib_start is not None:
+            entry['offset'] = nib_start
+            entry['bytes'] = nib_rows + 1
+            entry['nibbled'] = True
+            nib_start, nib_rows = None, 0
+        else:
+            entry['bytes'] = 1
+            entry['nibbled'] = False
         rm = RANGE.match(desc)
         if rm:
             entry['name'] = rm.group('name').strip()
@@ -75,8 +91,9 @@ json.dump(out, open(sys.argv[2], 'w'), indent=1)
 
 total = sum(len(v) for v in blocks.values())
 named = sum(1 for v in blocks.values() for e in v if not e.get('reserved'))
-print('blocks: %d   index rows: %d   parameters: %d (%d named)'
-      % (len(blocks), len(index), total, named))
+nibbled = sum(1 for v in blocks.values() for e in v if e.get('nibbled'))
+print('blocks: %d   index rows: %d   parameters: %d (%d named, %d multi-nibble)'
+      % (len(blocks), len(index), total, named, nibbled))
 for name in ['Scene Common', 'Scene Zone', 'Zone EQ', 'Zone Control', 'Reverb',
              'Chorus', 'Tone Partial', 'Tone Common', 'Drum Kit', 'Inst', 'System Common']:
     if name in blocks:
