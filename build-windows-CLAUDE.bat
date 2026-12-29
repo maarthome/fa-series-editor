@@ -21,6 +21,11 @@ if not exist "%VSWHERE%" (
     goto :fail
 )
 
+echo       Visual Studio instances with the C++ toolset:
+for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion 2^>nul`) do echo         version %%i
+for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2^>nul`) do echo         at %%i
+echo.
+
 set "VSPATH="
 set "VSVER="
 for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2^>nul`) do set "VSPATH=%%i"
@@ -45,6 +50,8 @@ if "%GENERATOR%"=="" (
     goto :fail
 )
 echo       Using: %GENERATOR%
+echo       NOTE: this generator uses MSVC directly and ignores any compiler
+echo             on PATH, such as the MinGW c++.exe in C:\ProgramData\chocolatey.
 if "%VSMAJOR%"=="16" (
     echo       NOTE: this is Visual Studio 2019. JUCE 8 needs C++20, which 2019
     echo             supports only partly. If the build fails on C++20 features,
