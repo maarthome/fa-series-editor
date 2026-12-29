@@ -149,6 +149,17 @@ Requirements: Windows 10/11 x64, CMake 3.22+, Visual Studio 2022 Build Tools
 with Desktop development with C++, and a Windows SDK. CMake downloads the
 pinned JUCE 8.0.13 source automatically.
 
+**MSVC is required on Windows; MSYS2/MinGW will not work.** JUCE 8 refuses
+MinGW outright - `modules/juce_core/system/juce_TargetPlatform.h` contains
+`#error "MinGW is not supported. Please use an alternative compiler."` - and it
+defines `JUCE_64BIT` only under `_MSC_VER`, so even with that `#error` removed a
+MinGW build gets neither 32- nor 64-bit set and `pointer_sized_uint` degrades to
+a 32-bit type. Only the Build Tools are needed, not the Visual Studio IDE:
+
+```powershell
+winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --target Fantom0Editor_VST3 Fantom0Editor_Standalone Fantom0Probe
@@ -184,7 +195,9 @@ build\Fantom0Probe_artefacts\Release\Fantom0Probe.exe --verify-shared-session
 - Address map ported from the documentation; not yet verified against hardware.
 - Drum-kit bank-select values are not included.
 - The ZEN-Core preset bank span is a superset and lists some empty slots.
-- No macOS or Linux release (the protocol core does build and test on Linux).
+- Windows builds require MSVC; MinGW/MSYS2 is rejected by JUCE itself.
+- No macOS or Linux release, though the whole tree (VST3, Standalone, probe and
+  tests) does build and link on Linux with GCC.
 - Shared sessions require instances in the same host process.
 - The VST3 audio output is intentionally silent; hardware audio returns
   separately.
