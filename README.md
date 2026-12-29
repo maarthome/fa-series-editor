@@ -215,7 +215,15 @@ Read-only hardware and shared-session diagnostics:
 ```powershell
 build\Fantom0Probe_artefacts\Release\Fantom0Probe.exe
 build\Fantom0Probe_artefacts\Release\Fantom0Probe.exe --verify-shared-session
+build\Fantom0Probe_artefacts\Release\Fantom0Probe.exe --dump-scene scene-dump.txt
 ```
+
+`--dump-scene` walks the whole Temporary Scene - Scene Common, Chorus, Reverb,
+all 16 Scene Zones and the Zone EQ and Zone Control blocks - and writes an
+annotated hex dump. Every request is an RQ1, so nothing is written to the
+instrument. Blocks whose size Roland does not document are requested with a
+best guess; the instrument stays silent when a guess is wrong, and the report
+says which blocks answered, which makes silence informative in itself.
 
 ## Verified on hardware
 

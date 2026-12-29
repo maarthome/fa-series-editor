@@ -8,6 +8,8 @@
 #include <array>
 #include <atomic>
 #include <iostream>
+#include <fstream>
+#include <iomanip>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -397,6 +399,173 @@ private:
     juce::String failureMessage { "Shared-session probe ended unexpectedly." };
 };
 
+// ---------------------------------------------------------------------------
+// --dump-scene: read-only walk of the Temporary Scene address space.
+//
+// Every request is an RQ1; nothing is ever written. Blocks whose size Roland
+// does not document are requested with a best guess - the instrument simply
+// stays silent when a size is wrong, and the report says which blocks answered,
+// so silence is itself information.
+// ---------------------------------------------------------------------------
+struct DumpRequest final {
+    std::string label;
+    fantom0::protocol::Address address;
+    fantom0::protocol::Address size;
+    bool documentedSize {};
+};
+
+std::vector<DumpRequest> sceneDumpRequests()
+{
+    using fantom0::protocol::Address;
+    std::vector<DumpRequest> requests;
+
+    requests.push_back({ "Scene Common", fantom0::addresses::kSceneCommon,
+                         Address { 0x00, 0x00, 0x00, 0x78 }, false });
+    requests.push_back({ "Scene Chorus", fantom0::addresses::kSceneChorus,
+                         fantom0::addresses::kSceneChorusSize, true });
+    requests.push_back({ "Scene Reverb", fantom0::addresses::kSceneReverb,
+                         fantom0::addresses::kSceneReverbSize, true });
+
+    for (std::size_t zone = 0; zone < 16; ++zone) {
+        requests.push_back({ "Scene Zone " + std::to_string(zone + 1),
+                             fantom0::addresses::sceneZone(zone),
+                             fantom0::addresses::kSceneZoneSize, true });
+    }
+    for (std::size_t zone = 0; zone < 16; ++zone) {
+        requests.push_back({ "Scene Zone EQ " + std::to_string(zone + 1),
+                             Address { 0x02, 0x00, static_cast<fantom0::protocol::Byte>(0x20 + zone), 0x00 },
+                             Address { 0x00, 0x00, 0x00, 0x0C }, false });
+    }
+    for (std::size_t zone = 0; zone < 16; ++zone) {
+        requests.push_back({ "Scene Zone Control " + std::to_string(zone + 1),
+                             Address { 0x02, 0x00, static_cast<fantom0::protocol::Byte>(0x30 + zone), 0x00 },
+                             Address { 0x00, 0x00, 0x00, 0x20 }, false });
+    }
+    return requests;
+}
+
+class SceneDumpProbe final : public juce::MidiInputCallback {
+public:
+    void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override
+    {
+        if (!message.isSysEx())
+            return;
+
+        const std::vector<fantom0::protocol::Byte> frame(
+            message.getRawData(), message.getRawData() + message.getRawDataSize());
+        const auto parsed = fantom0::protocol::parse(frame);
+        if (!parsed)
+            return;
+        if (const auto* dt1 = std::get_if<Dt1Message>(&*parsed.message)) {
+            const juce::ScopedLock guard(lock);
+            received.push_back(*dt1);
+        }
+    }
+
+    [[nodiscard]] std::optional<Dt1Message> take(fantom0::protocol::Address address)
+    {
+        const juce::ScopedLock guard(lock);
+        for (auto iterator = received.begin(); iterator != received.end(); ++iterator) {
+            if (iterator->address == address) {
+                auto found = *iterator;
+                received.erase(iterator);
+                return found;
+            }
+        }
+        return std::nullopt;
+    }
+
+private:
+    juce::CriticalSection lock;
+    std::vector<Dt1Message> received;
+};
+
+int runSceneDump(const juce::MidiDeviceInfo& inputInfo,
+                 const juce::MidiDeviceInfo& outputInfo,
+                 const std::string& path,
+                 fantom0::protocol::Byte deviceId)
+{
+    SceneDumpProbe collector;
+    auto output = juce::MidiOutput::openDevice(outputInfo.identifier);
+    auto input = juce::MidiInput::openDevice(inputInfo.identifier, &collector);
+    if (input == nullptr || output == nullptr) {
+        std::cerr << "Could not open both ports. Close the editor and other MIDI apps, then retry.\n";
+        return 3;
+    }
+    input->start();
+
+    const auto requests = sceneDumpRequests();
+    std::ofstream file(path);
+    if (!file) {
+        std::cerr << "Could not open " << path << " for writing.\n";
+        return 4;
+    }
+
+    file << "FANTOM-0 Temporary Scene dump (read-only, model ID 00 00 00 5B)\n";
+    file << "Device ID byte: " << static_cast<int>(deviceId) << "\n\n";
+
+    std::size_t answered = 0;
+    std::cout << "Dumping " << requests.size() << " blocks. Nothing is written to the FANTOM.\n";
+    for (std::size_t index = 0; index < requests.size(); ++index) {
+        const auto& request = requests[index];
+        output->sendMessageNow(midiMessage(
+            fantom0::protocol::buildRq1(deviceId, request.address, request.size)));
+
+        std::optional<Dt1Message> reply;
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 500.0;
+        while (juce::Time::getMillisecondCounterHiRes() < deadline) {
+            reply = collector.take(request.address);
+            if (reply)
+                break;
+            juce::Thread::sleep(5);
+        }
+
+        const auto& bytes = request.address.bytes();
+        file << "== " << request.label << "  @ "
+             << juce::String::toHexString(bytes.data(), 4, 1).toUpperCase().toStdString()
+             << (request.documentedSize ? "  (documented size)" : "  (size guessed)") << "\n";
+
+        if (!reply) {
+            file << "   no reply\n\n";
+            std::cout << "  " << request.label << ": no reply\n";
+            continue;
+        }
+
+        ++answered;
+        file << "   " << reply->data.size() << " bytes\n";
+        for (std::size_t offset = 0; offset < reply->data.size(); offset += 16) {
+            file << "   " << std::setw(4) << std::setfill('0') << std::hex << offset << std::dec << " :";
+            std::string ascii;
+            for (std::size_t column = 0; column < 16 && offset + column < reply->data.size(); ++column) {
+                const auto value = reply->data[offset + column];
+                file << " " << std::setw(2) << std::setfill('0') << std::hex
+                     << static_cast<int>(value) << std::dec;
+                ascii += (value >= 0x20 && value < 0x7F) ? static_cast<char>(value) : '.';
+            }
+            file << "   " << ascii << "\n";
+        }
+        file << "\n";
+        std::cout << "  " << request.label << ": " << reply->data.size() << " bytes\n";
+    }
+
+    file << "Blocks answered: " << answered << " of " << requests.size() << "\n";
+    file.close();
+    input->stop();
+
+    std::cout << "\nWrote " << path << " (" << answered << " of " << requests.size()
+              << " blocks answered).\n";
+    return 0;
+}
+
+std::string argumentValue(int argc, char** argv, std::string_view argument)
+{
+    for (int index = 1; index + 1 < argc; ++index) {
+        if (std::string_view(argv[index]) == argument)
+            return argv[index + 1];
+    }
+    return {};
+}
+
 bool hasArgument(int argc, char** argv, std::string_view argument)
 {
     for (int index = 1; index < argc; ++index) {
@@ -434,6 +603,14 @@ int main(int argc, char** argv)
     if (verifySharedSession) {
         SharedSessionProbe sharedProbe;
         return sharedProbe.run(*inputInfo, *outputInfo);
+    }
+
+    if (hasArgument(argc, argv, "--dump-scene")) {
+        auto path = argumentValue(argc, argv, "--dump-scene");
+        if (path.empty())
+            path = "fantom0-scene-dump.txt";
+        return runSceneDump(*inputInfo, *outputInfo, path,
+                            fantom0::protocol::kDefaultDeviceId);
     }
 
     Probe probe;
