@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 #include "EngineNotice.h"
+#include "EnvelopePage.h"
+#include "LfoPage.h"
 
 #include "Core/FantomAddresses.h"
 
@@ -90,6 +92,56 @@ void drawPanel(juce::Graphics& graphics, juce::Rectangle<int> bounds, const juce
     graphics.setFont(juce::FontOptions(13.0f, juce::Font::bold));
     graphics.drawText(title.toUpperCase(), bounds.removeFromTop(26).reduced(12, 0),
                       juce::Justification::centredLeft);
+}
+
+} // namespace
+
+
+namespace {
+
+// Every Tone Partial parameter belongs to exactly one section. Returning a
+// section for each name, rather than testing a list of predicates, is what
+// stops a parameter falling through a gap and disappearing from the editor.
+enum PartialSection {
+    partialWave, partialPitch, partialPan, partialFilter, partialAmp,
+    partialDelay, partialOutput, partialMatrix, partialMore, partialSectionTotal
+};
+
+[[nodiscard]] int partialSectionCount() noexcept { return partialSectionTotal; }
+
+[[nodiscard]] juce::String partialSectionName(int section)
+{
+    switch (section) {
+    case partialWave: return "Wave";
+    case partialPitch: return "Pitch";
+    case partialPan: return "Pan";
+    case partialFilter: return "Filter";
+    case partialAmp: return "Amp";
+    case partialDelay: return "Delay";
+    case partialOutput: return "Output";
+    case partialMatrix: return "Matrix control";
+    default: return "More";
+    }
+}
+
+[[nodiscard]] int partialSectionOf(std::string_view name)
+{
+    const auto has = [name](std::string_view needle) {
+        return name.find(needle) != std::string_view::npos;
+    };
+    if (name.starts_with("TVF")) return partialFilter;
+    if (name.starts_with("TVA") || name == "Envelope Mode") return partialAmp;
+    if (name.starts_with("Wave") || name.starts_with("FXM")
+        || name == "Gain" || name == "Level") return partialWave;
+    if (has("Tune") || has("Pitch") || name.starts_with("Vibrato")) return partialPitch;
+    if (has("Pan")) return partialPan;
+    if (name.starts_with("Delay")) return partialDelay;
+    if (has("Send") || name.starts_with("Output") || name.starts_with("Receive")
+        || name.starts_with("Redamper") || name.starts_with("Bias")
+        || name.starts_with("Soft EQ")) return partialOutput;
+    if (name.starts_with("Source") || name.starts_with("Destination")
+        || name.starts_with("Sens")) return partialMatrix;
+    return partialMore;
 }
 
 } // namespace
@@ -431,6 +483,58 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
     addRows(4, "Tone Common", Block::toneCommon, { { "Tone", { 0x10, 0x11, 0x12 } } });
     addRows(4, "Mix Table", Block::tonePmt, { { "Partial Mix Table", { 0x00, 0x01 } } });
     {
+        auto page = std::make_unique<EnvelopePage>(processor);
+        auto* raw = page.get();
+        pages.push_back({ 4, "Envelopes", std::move(page), [raw] { raw->refresh(); } });
+    }
+    {
+        auto page = std::make_unique<LfoPage>(processor);
+        auto* raw = page.get();
+        pages.push_back({ 4, "LFOs", std::move(page), [raw] { raw->refresh(); } });
+    }
+    {
+        // One page per section of the partial, named for what it holds.
+        const auto addSection = [&](Block block, const juce::String& name,
+                                    bool (*belongs)(std::string_view),
+                                    int section) {
+            const auto info = fantom0::blocks::blockInfo(block);
+            std::vector<Column> columns;
+            for (const auto& parameter : info.parameters) {
+                if (!belongs(parameter.name))
+                    continue;
+                if (section >= 0 && partialSectionOf(parameter.name) != section)
+                    continue;
+                columns.push_back({ block, parameter.offset, {}, 94 });
+            }
+            if (columns.empty())
+                return;
+            // A section wider than about a dozen columns is split, but the
+            // pages are numbered within the section rather than pretending to
+            // be separate partials.
+            constexpr int perPage = 11;
+            int pageNumber = 1;
+            const auto total = (static_cast<int>(columns.size()) + perPage - 1) / perPage;
+            for (std::size_t first = 0; first < columns.size(); first += perPage) {
+                const auto last = std::min(first + perPage, columns.size());
+                std::vector<Column> slice(columns.begin() + static_cast<long>(first),
+                                          columns.begin() + static_cast<long>(last));
+                const auto title = total <= 1
+                    ? name
+                    : name + " " + juce::String(pageNumber) + "/" + juce::String(total);
+                ++pageNumber;
+                addGrid(4, title, std::move(slice), ZoneGridPage::RowMode::partials);
+            }
+        };
+
+        // Grouped by what each parameter does. Eight pages called "Osc" told
+        // the reader nothing. One function assigns every parameter to exactly
+        // one section, so nothing can be dropped by a gap between predicates.
+        for (int section = 0; section < partialSectionCount(); ++section) {
+            const auto wanted = section;
+            addSection(Block::tonePartial, partialSectionName(section),
+                       [](std::string_view) { return true; }, wanted);
+        }
+
         const auto addPartialPages = [&](Block block, const juce::String& prefix,
                                          int perPage) {
             const auto info = fantom0::blocks::blockInfo(block);
@@ -455,12 +559,8 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
             flush();
         };
 
-        addPartialPages(Block::tonePartial, "Partial", 11);
-        addPartialPages(Block::pitchEnv, "Pitch Env", 11);
-        addPartialPages(Block::filterEnv, "Filter Env", 11);
-        addPartialPages(Block::ampEnv, "Amp Env", 11);
-        addPartialPages(Block::partialLfo, "LFO", 11);
         addPartialPages(Block::partialEq, "Partial EQ", 11);
+        juce::ignoreUnused(addPartialPages);
     }
 
     // SELECTED ZONE keeps the original large-knob page; it has no component.
@@ -475,6 +575,10 @@ juce::Point<int> Fantom0EditorAudioProcessorEditor::activePreferredSize(
         return grid->preferredSize();
     if (auto* rows = dynamic_cast<ParameterPage*>(component))
         return rows->preferredSize();
+    if (auto* envelopes = dynamic_cast<EnvelopePage*>(component))
+        return envelopes->preferredSize();
+    if (auto* lfos = dynamic_cast<LfoPage*>(component))
+        return lfos->preferredSize();
     if (dynamic_cast<EngineNotice*>(component) != nullptr)
         return { 0, 0 };
     return { 0, 0 };

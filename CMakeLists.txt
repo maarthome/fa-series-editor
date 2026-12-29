@@ -84,6 +84,11 @@ if(FANTOM0_BUILD_PLUGIN)
         Source/PluginEditor.cpp
         Source/PluginEditor.h
         Source/ParameterPage.cpp
+        Source/EnvelopePage.cpp
+        Source/LfoPage.cpp
+        Source/LfoPage.h
+        Source/EnvelopePage.h
+        Source/EngineNotice.h
         Source/ZoneGridPage.cpp
         Source/ZoneGridPage.h
         Source/ParameterPage.h
