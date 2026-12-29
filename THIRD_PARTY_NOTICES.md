@@ -1,6 +1,7 @@
 # Third-party notices
 
-FA Series Editor is an independent, unofficial interoperability project.
+FANTOM-0 Editor, derived from FA Series Editor, is an independent,
+unofficial interoperability project.
 
 ## JUCE
 
@@ -18,7 +19,8 @@ dependencies, including the MIT-licensed VST3 SDK.
 
 ## Roland compatibility notice
 
-Roland, FA-06, FA-07, FA-08, and SuperNATURAL are trademarks or registered
+Roland, FANTOM, ZEN-Core, FA-06, FA-07, FA-08, and SuperNATURAL are
+trademarks or registered
 trademarks of Roland Corporation. This project is not affiliated with,
 endorsed by, sponsored by, supported by, or otherwise associated with Roland
 Corporation.
@@ -30,5 +32,7 @@ documentation. Users may optionally provide their own local tone-name CSV;
 that personal file is never required for MIDI routing and must not be committed
 to this repository.
 
-- FA-06/FA-07/FA-08 MIDI Implementation:
+- FANTOM-06/07/08 MIDI Implementation:
+  <https://files.kraftmusic.com/media/ownersmanual/Roland_Fantom-08_MIDI_Implementation.pdf>
+- FA-06/FA-07/FA-08 MIDI Implementation (the upstream project's reference):
   <https://static.roland.com/assets/media/pdf/FA-06_07_08_MIDI_Imple_eng01_W.pdf>

@@ -1,4 +1,4 @@
-#include "Core/FaToneCatalog.h"
+#include "Core/FantomToneCatalog.h"
 
 #include <algorithm>
 #include <array>
@@ -15,10 +15,10 @@
 #include <utility>
 #include <vector>
 
-namespace fa07::tones {
+namespace fantom0::tones {
 namespace {
 
-constexpr std::size_t kCatalogSize = 2438;
+constexpr std::size_t kCatalogSize = 4992;
 
 struct CatalogStorage
 {
@@ -67,96 +67,71 @@ void appendTone(
     };
 }
 
-struct ProgramMask
+// Bank-select topology of the FANTOM-06/07/08 tone banks.
+//
+// Provenance: the MIDI Implementation documents the User Tone bank as Bank
+// Select MSB 87 / LSB 0, programs 1-128. The remaining MSB/LSB pairs are the
+// ones Roland's FANTOM-06/07/08 Sound List prints for the preset banks
+// (ZEN-Core PR-A/PR-B/CMN on MSB 87, SuperNATURAL acoustic on MSB 89, the
+// virtual tone wheel organ on MSB 91) and the model-expansion banks on MSB 97.
+//
+// Roland's bank-select correspondence table is not reproduced here, so the
+// ZEN-Core preset span is deliberately a superset: every LSB from 64 to 95 is
+// listed, which covers each preset bank the Sound List shows while leaving some
+// slots empty on the instrument. Selecting an empty slot is harmless - the
+// FANTOM keeps its current tone - and a user-supplied tones.csv overlay
+// replaces these numeric labels with the real list. Drum-kit banks are
+// deliberately absent: their bank-select values are not in the material this
+// catalog was built from, and guessing them would send tuples the instrument
+// does not have.
+struct BankGroup
 {
-    std::uint64_t low {};
-    std::uint64_t high {};
-
-    [[nodiscard]] constexpr bool contains(std::uint8_t program) const noexcept
-    {
-        if (program < 64)
-            return (low & (std::uint64_t { 1 } << program)) != 0;
-        return (high & (std::uint64_t { 1 } << (program - 64))) != 0;
-    }
+    ToneGroup group {};
+    ToneType type {};
+    std::string_view prefix {};
+    std::uint8_t bankMsb {};
+    std::uint8_t firstBankLsb {};
+    std::uint8_t lastBankLsb {};
+    std::uint8_t bankLsbStep { 1 };
+    std::size_t numberWidth { 4 };
 };
 
-// GM2 has one complete variation bank and a sparse set of additional bank
-// variations. These masks contain only the factual Bank LSB/Program topology.
-constexpr std::array<ProgramMask, 10> kGm2ProgramMasks {{
-    { 0xFFFFFFFFFFFFFFFFULL, 0xFFFFFFFFFFFFFFFFULL },
-    { 0xFBF541C2FF3B58FFULL, 0xFF7809440A930000ULL },
-    { 0xC28100C05B0B4071ULL, 0xFD40004000030000ULL },
-    { 0x408000C013010070ULL, 0xFC00000000020000ULL },
-    { 0x0000004000000020ULL, 0x7400000000020000ULL },
-    { 0x0000000000000000ULL, 0x7400000000000000ULL },
-    { 0x0000000000000000ULL, 0x2000000000000000ULL },
-    { 0x0000000000000000ULL, 0x2000000000000000ULL },
-    { 0x0000000000000000ULL, 0x2000000000000000ULL },
-    { 0x0000000000000000ULL, 0x2000000000000000ULL },
+constexpr std::array<BankGroup, 5> kBankGroups {{
+    { ToneGroup::user, ToneType::tone, "USER", 87, 0, 0, 1, 3 },
+    { ToneGroup::zenCore, ToneType::synthTone, "ZEN", 87, 64, 95, 1, 4 },
+    { ToneGroup::snAcoustic, ToneType::acousticTone, "SN-A", 89, 65, 65, 1, 3 },
+    { ToneGroup::toneWheel, ToneType::tone, "VTW", 91, 65, 65, 1, 3 },
+    { ToneGroup::modelExpansion, ToneType::synthTone, "MDL", 97, 64, 70, 2, 4 },
 }};
 
-constexpr std::array<std::uint8_t, 9> kGm2DrumPrograms {
-    0, 8, 16, 24, 25, 32, 40, 48, 56,
-};
+[[nodiscard]] constexpr std::size_t countBankGroupTones() noexcept
+{
+    std::size_t total = 0;
+    for (const auto& bank : kBankGroups) {
+        for (unsigned lsb = bank.firstBankLsb; lsb <= bank.lastBankLsb; lsb += bank.bankLsbStep)
+            total += 128;
+    }
+    return total;
+}
+
+static_assert(countBankGroupTones() == kCatalogSize,
+              "kCatalogSize must match the bank-group topology");
 
 [[nodiscard]] std::unique_ptr<CatalogStorage> buildGenericCatalog()
 {
     auto storage = std::make_unique<CatalogStorage>();
 
-    for (std::uint8_t program = 0; program < 100; ++program)
-        appendTone(*storage, ToneGroup::superNatural, ToneType::acousticTone,
-                   "SN-A", "SN-A", static_cast<std::size_t>(program) + 1, 3,
-                   { 89, 64, program });
-
-    std::size_t ordinal = 1;
-    for (std::uint8_t lsb = 64; lsb <= 71; ++lsb) {
-        for (unsigned program = 0; program < 128; ++program) {
-            appendTone(*storage, ToneGroup::superNatural, ToneType::synthTone,
-                       "SN-S", "SN-S", ordinal++, 4,
-                       { 95, lsb, static_cast<std::uint8_t>(program) });
-        }
-    }
-    for (std::uint8_t program = 0; program <= 90; ++program) {
-        appendTone(*storage, ToneGroup::superNatural, ToneType::synthTone,
-                   "SN-S", "SN-S", ordinal++, 4, { 95, 72, program });
-    }
-
-    for (std::uint8_t program = 0; program < 5; ++program)
-        appendTone(*storage, ToneGroup::superNatural, ToneType::drumKit,
-                   "SN-D", "SN-D", static_cast<std::size_t>(program) + 1, 3,
-                   { 88, 64, program });
-
-    ordinal = 1;
-    for (std::uint8_t lsb = 64; lsb <= 70; ++lsb) {
-        for (unsigned program = 0; program < 128; ++program) {
-            appendTone(*storage, ToneGroup::pcm, ToneType::synthTone,
-                       "PCM-S", "PCM-S", ordinal++, 4,
-                       { 87, lsb, static_cast<std::uint8_t>(program) });
-        }
-    }
-    appendTone(*storage, ToneGroup::pcm, ToneType::synthTone,
-               "PCM-S", "PCM-S", ordinal, 4, { 87, 71, 0 });
-
-    for (std::uint8_t program = 0; program < 56; ++program)
-        appendTone(*storage, ToneGroup::pcm, ToneType::drumKit,
-                   "PCM-D", "PCM-D", static_cast<std::size_t>(program) + 1, 3,
-                   { 86, 64, program });
-
-    ordinal = 1;
-    for (unsigned program = 0; program < 128; ++program) {
-        for (std::uint8_t lsb = 0; lsb < kGm2ProgramMasks.size(); ++lsb) {
-            if (kGm2ProgramMasks[lsb].contains(static_cast<std::uint8_t>(program))) {
-                appendTone(*storage, ToneGroup::gm2, ToneType::tone,
-                           "GM2", "GM2", ordinal++, 3,
-                           { 121, lsb, static_cast<std::uint8_t>(program) });
+    for (const auto& bank : kBankGroups) {
+        std::size_t ordinal = 1;
+        for (unsigned lsb = bank.firstBankLsb; lsb <= bank.lastBankLsb; lsb += bank.bankLsbStep) {
+            for (unsigned program = 0; program < 128; ++program) {
+                appendTone(*storage, bank.group, bank.type,
+                           bank.prefix, bank.prefix, ordinal++, bank.numberWidth,
+                           { bank.bankMsb,
+                             static_cast<std::uint8_t>(lsb),
+                             static_cast<std::uint8_t>(program) });
             }
         }
-    }
-
-    ordinal = 1;
-    for (const auto program : kGm2DrumPrograms) {
-        appendTone(*storage, ToneGroup::gm2, ToneType::drumKit,
-                   "GM2-D", "GM2-D", ordinal++, 3, { 120, 0, program });
     }
 
     return storage;
@@ -597,4 +572,4 @@ bool factoryToneCsvOverlayApplied() noexcept
     return activeStorageSlot().load(std::memory_order_acquire) != &genericStorage();
 }
 
-} // namespace fa07::tones
+} // namespace fantom0::tones

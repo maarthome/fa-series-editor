@@ -15,10 +15,10 @@
 #include <span>
 #include <vector>
 
-namespace fa07
+namespace fantom0
 {
 
-/** Connects one plug-in instance to the process-wide Roland FA session.
+/** Connects one plug-in instance to the process-wide Roland FANTOM session.
 
     The first connected transport owns MIDI input and the shared SysEx queue.
     Later instances open their own MIDI output for realtime track data, proxy
@@ -33,14 +33,14 @@ namespace fa07
     conservative bound); juce::MidiBuffer itself may allocate if it is not
     pre-sized. SysEx is deliberately excluded from the realtime queues.
 */
-class FaMidiTransport final : private juce::MidiInputCallback,
+class FantomMidiTransport final : private juce::MidiInputCallback,
                               private juce::Thread,
                               private juce::AsyncUpdater
 {
 public:
     static_assert (std::atomic<std::size_t>::is_always_lock_free
                        && std::atomic<std::uint64_t>::is_always_lock_free,
-                   "FaMidiTransport realtime queues require lock-free native atomics");
+                   "FantomMidiTransport realtime queues require lock-free native atomics");
 
     enum class ConnectionState
     {
@@ -86,8 +86,8 @@ public:
     static constexpr int recommendedMidiBufferBytes = 2048;
     static constexpr int defaultSysExMinimumIntervalMs = 20;
 
-    FaMidiTransport();
-    ~FaMidiTransport() override;
+    FantomMidiTransport();
+    ~FantomMidiTransport() override;
 
     void addListener (Listener*);
     void removeListener (Listener*);
@@ -248,11 +248,11 @@ private:
     std::atomic<std::uint64_t> droppedOutgoingSysEx { 0 };
 
     static std::mutex physicalOwnerLock;
-    static FaMidiTransport* physicalOwner;
+    static FantomMidiTransport* physicalOwner;
     static std::mutex connectedClientsLock;
-    static std::vector<FaMidiTransport*> connectedClients;
+    static std::vector<FantomMidiTransport*> connectedClients;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FaMidiTransport)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FantomMidiTransport)
 };
 
-} // namespace fa07
+} // namespace fantom0

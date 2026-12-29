@@ -1,4 +1,5 @@
 msb,lsb,program,name,category
-89,64,0,My Piano Label,Keys
-95,64,0,"My Synth, Bright",Synth
-86,64,0,My Drum Label,Drums
+87,0,0,My User Tone Label,Keys
+87,64,0,"My ZEN-Core Tone, Bright",Synth
+89,65,0,My SN-Acoustic Label,Piano
+91,65,0,My ToneWheel Label,Organ

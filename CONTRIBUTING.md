@@ -1,6 +1,6 @@
 # Contributing
 
-Bug reports and code contributions are welcome. Please include the FA model,
+Bug reports and code contributions are welcome. Please include the FANTOM model,
 firmware generation, Windows version, DAW/version, and exact reproduction
 steps. Run the protocol tests before submitting code changes.
 

@@ -43,3 +43,7 @@ plans/
 tones.csv
 *.private.csv
 private-catalog/
+
+# Local Linux verification build
+build-linux/
+build-core/

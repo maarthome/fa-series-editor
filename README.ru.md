@@ -1,3 +1,9 @@
+> **Note / Примечание:** this fork targets the Roland FANTOM-06/07/08, not
+> the FA-06/07/08. The text below is the upstream FA documentation and has
+> not been retranslated — see [README.md](README.md) for this fork.
+> Этот форк предназначен для Roland FANTOM-06/07/08, а не для FA-06/07/08.
+> Актуальная документация — в [README.md](README.md).
+
 # FA Series Editor
 
 > **Ранняя beta — v0.3.0-beta.1**

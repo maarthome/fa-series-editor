@@ -1,19 +1,19 @@
-#include "FaMidiTransport.h"
+#include "FantomMidiTransport.h"
 
-#include "Core/FaMidiRouting.h"
+#include "Core/FantomMidiRouting.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <utility>
 
-namespace fa07
+namespace fantom0
 {
 
-std::mutex FaMidiTransport::physicalOwnerLock;
-FaMidiTransport* FaMidiTransport::physicalOwner = nullptr;
-std::mutex FaMidiTransport::connectedClientsLock;
-std::vector<FaMidiTransport*> FaMidiTransport::connectedClients;
+std::mutex FantomMidiTransport::physicalOwnerLock;
+FantomMidiTransport* FantomMidiTransport::physicalOwner = nullptr;
+std::mutex FantomMidiTransport::connectedClientsLock;
+std::vector<FantomMidiTransport*> FantomMidiTransport::connectedClients;
 
 namespace
 {
@@ -27,14 +27,14 @@ bool containsIdentifier (const juce::Array<juce::MidiDeviceInfo>& devices,
 }
 } // namespace
 
-FaMidiTransport::FaMidiTransport()
-    : juce::Thread ("FA-07 MIDI sender")
+FantomMidiTransport::FantomMidiTransport()
+    : juce::Thread ("FANTOM-0 MIDI sender")
 {
     const juce::ScopedLock lock (stateLock);
     status.message = "Disconnected";
 }
 
-FaMidiTransport::~FaMidiTransport()
+FantomMidiTransport::~FantomMidiTransport()
 {
     disconnect();
     signalThreadShouldExit();
@@ -43,19 +43,19 @@ FaMidiTransport::~FaMidiTransport()
     cancelPendingUpdate();
 }
 
-void FaMidiTransport::addListener (Listener* listener)
+void FantomMidiTransport::addListener (Listener* listener)
 {
     jassert (listener != nullptr);
     listeners.add (listener);
     queueNotification (statusNotification | devicesNotification);
 }
 
-void FaMidiTransport::removeListener (Listener* listener)
+void FantomMidiTransport::removeListener (Listener* listener)
 {
     listeners.remove (listener);
 }
 
-FaMidiTransport::DeviceList FaMidiTransport::refreshDevices()
+FantomMidiTransport::DeviceList FantomMidiTransport::refreshDevices()
 {
     DeviceList refreshed;
     refreshed.inputs = juce::MidiInput::getAvailableDevices();
@@ -89,13 +89,13 @@ FaMidiTransport::DeviceList FaMidiTransport::refreshDevices()
     return refreshed;
 }
 
-FaMidiTransport::DeviceList FaMidiTransport::getDevices() const
+FantomMidiTransport::DeviceList FantomMidiTransport::getDevices() const
 {
     const juce::ScopedLock lock (stateLock);
     return devices;
 }
 
-bool FaMidiTransport::connect (const juce::String& inputIdentifier,
+bool FantomMidiTransport::connect (const juce::String& inputIdentifier,
                                const juce::String& outputIdentifier)
 {
     if (inputIdentifier.isEmpty() || outputIdentifier.isEmpty())
@@ -209,7 +209,7 @@ bool FaMidiTransport::connect (const juce::String& inputIdentifier,
     return true;
 }
 
-bool FaMidiTransport::connectAsSharedClient (const juce::String& inputIdentifier,
+bool FantomMidiTransport::connectAsSharedClient (const juce::String& inputIdentifier,
                                              const juce::String& outputIdentifier)
 {
     {
@@ -217,7 +217,7 @@ bool FaMidiTransport::connectAsSharedClient (const juce::String& inputIdentifier
         if (physicalOwner == nullptr || physicalOwner == this)
         {
             setStatus (ConnectionState::error,
-                       "The shared FA session changed; press Connect again",
+                       "The shared FANTOM session changed; press Connect again",
                        inputIdentifier,
                        outputIdentifier);
             return false;
@@ -231,7 +231,7 @@ bool FaMidiTransport::connectAsSharedClient (const juce::String& inputIdentifier
             || ownerStatus.outputIdentifier != outputIdentifier)
         {
             setStatus (ConnectionState::ownedByAnotherInstance,
-                       "Another FA Editor instance uses different MIDI ports",
+                       "Another FANTOM-0 Editor instance uses different MIDI ports",
                        inputIdentifier,
                        outputIdentifier);
             return false;
@@ -239,7 +239,7 @@ bool FaMidiTransport::connectAsSharedClient (const juce::String& inputIdentifier
     }
 
     setStatus (ConnectionState::connecting,
-               "Joining shared FA session...",
+               "Joining shared FANTOM session...",
                inputIdentifier,
                outputIdentifier);
 
@@ -275,7 +275,7 @@ bool FaMidiTransport::connectAsSharedClient (const juce::String& inputIdentifier
             || ! physicalOwner->bidirectionalOwner.load (std::memory_order_acquire))
         {
             setStatus (ConnectionState::error,
-                       "The shared FA session changed while joining; press Connect again",
+                       "The shared FANTOM session changed while joining; press Connect again",
                        inputIdentifier,
                        outputIdentifier);
             return false;
@@ -287,7 +287,7 @@ bool FaMidiTransport::connectAsSharedClient (const juce::String& inputIdentifier
             || ownerStatus.outputIdentifier != outputIdentifier)
         {
             setStatus (ConnectionState::ownedByAnotherInstance,
-                       "Another FA Editor instance uses different MIDI ports",
+                       "Another FANTOM-0 Editor instance uses different MIDI ports",
                        inputIdentifier,
                        outputIdentifier);
             return false;
@@ -309,14 +309,14 @@ bool FaMidiTransport::connectAsSharedClient (const juce::String& inputIdentifier
     }
 
     setStatus (ConnectionState::sharedClientConnected,
-               "Connected via shared FA session",
+               "Connected via shared FANTOM session",
                inputIdentifier,
                outputIdentifier);
     notify();
     return true;
 }
 
-void FaMidiTransport::disconnect()
+void FantomMidiTransport::disconnect()
 {
     connected.store (false, std::memory_order_release);
     bidirectionalOwner.store (false, std::memory_order_release);
@@ -348,22 +348,22 @@ void FaMidiTransport::disconnect()
     notify();
 }
 
-bool FaMidiTransport::isConnected() const noexcept
+bool FantomMidiTransport::isConnected() const noexcept
 {
     return connected.load (std::memory_order_acquire);
 }
 
-bool FaMidiTransport::isBidirectionalOwner() const noexcept
+bool FantomMidiTransport::isBidirectionalOwner() const noexcept
 {
     return bidirectionalOwner.load (std::memory_order_acquire);
 }
 
-FaMidiTransport::Status FaMidiTransport::getStatus() const
+FantomMidiTransport::Status FantomMidiTransport::getStatus() const
 {
     return makeStatusSnapshot();
 }
 
-bool FaMidiTransport::enqueueHostMidi (const juce::MidiBuffer& buffer,
+bool FantomMidiTransport::enqueueHostMidi (const juce::MidiBuffer& buffer,
                                        int targetChannel) noexcept
 {
     bool acceptedAll = true;
@@ -400,7 +400,7 @@ bool FaMidiTransport::enqueueHostMidi (const juce::MidiBuffer& buffer,
     return acceptedAll;
 }
 
-int FaMidiTransport::drainHardwareMidi (juce::MidiBuffer& destination,
+int FantomMidiTransport::drainHardwareMidi (juce::MidiBuffer& destination,
                                         int maximumMessages) noexcept
 {
     int appended = 0;
@@ -430,7 +430,7 @@ int FaMidiTransport::drainHardwareMidi (juce::MidiBuffer& destination,
     return appended;
 }
 
-bool FaMidiTransport::enqueueSysEx (const juce::MidiMessage& message)
+bool FantomMidiTransport::enqueueSysEx (const juce::MidiMessage& message)
 {
     if (bidirectionalOwner.load (std::memory_order_acquire))
         return enqueueSysExLocal (message);
@@ -452,7 +452,7 @@ bool FaMidiTransport::enqueueSysEx (const juce::MidiMessage& message)
     {
         droppedOutgoingSysEx.fetch_add (1, std::memory_order_relaxed);
         setStatus (ConnectionState::error,
-                   "Shared FA session endpoints changed; reconnect this instance",
+                   "Shared FANTOM session endpoints changed; reconnect this instance",
                    clientStatus.inputIdentifier,
                    clientStatus.outputIdentifier);
         return false;
@@ -460,7 +460,7 @@ bool FaMidiTransport::enqueueSysEx (const juce::MidiMessage& message)
     return physicalOwner->enqueueSysExLocal (message);
 }
 
-bool FaMidiTransport::enqueueSysExLocal (const juce::MidiMessage& message)
+bool FantomMidiTransport::enqueueSysExLocal (const juce::MidiMessage& message)
 {
     if (! message.isSysEx() || ! connected.load (std::memory_order_acquire))
     {
@@ -490,7 +490,7 @@ bool FaMidiTransport::enqueueSysExLocal (const juce::MidiMessage& message)
     return true;
 }
 
-bool FaMidiTransport::enqueueSysExBatch (std::span<const juce::MidiMessage> messages)
+bool FantomMidiTransport::enqueueSysExBatch (std::span<const juce::MidiMessage> messages)
 {
     if (bidirectionalOwner.load (std::memory_order_acquire))
         return enqueueSysExBatchLocal (messages);
@@ -512,7 +512,7 @@ bool FaMidiTransport::enqueueSysExBatch (std::span<const juce::MidiMessage> mess
     {
         droppedOutgoingSysEx.fetch_add (messages.size(), std::memory_order_relaxed);
         setStatus (ConnectionState::error,
-                   "Shared FA session endpoints changed; reconnect this instance",
+                   "Shared FANTOM session endpoints changed; reconnect this instance",
                    clientStatus.inputIdentifier,
                    clientStatus.outputIdentifier);
         return false;
@@ -520,7 +520,7 @@ bool FaMidiTransport::enqueueSysExBatch (std::span<const juce::MidiMessage> mess
     return physicalOwner->enqueueSysExBatchLocal (messages);
 }
 
-bool FaMidiTransport::enqueueSysExBatchLocal (std::span<const juce::MidiMessage> messages)
+bool FantomMidiTransport::enqueueSysExBatchLocal (std::span<const juce::MidiMessage> messages)
 {
     if (messages.empty())
         return true;
@@ -557,19 +557,19 @@ bool FaMidiTransport::enqueueSysExBatchLocal (std::span<const juce::MidiMessage>
     return true;
 }
 
-void FaMidiTransport::setSysExMinimumIntervalMs (int milliseconds) noexcept
+void FantomMidiTransport::setSysExMinimumIntervalMs (int milliseconds) noexcept
 {
     sysExMinimumIntervalMs.store (juce::jlimit (1, 5000, milliseconds),
                                   std::memory_order_release);
     notify();
 }
 
-int FaMidiTransport::getSysExMinimumIntervalMs() const noexcept
+int FantomMidiTransport::getSysExMinimumIntervalMs() const noexcept
 {
     return sysExMinimumIntervalMs.load (std::memory_order_acquire);
 }
 
-void FaMidiTransport::handleIncomingMidiMessage (juce::MidiInput*,
+void FantomMidiTransport::handleIncomingMidiMessage (juce::MidiInput*,
                                                  const juce::MidiMessage& message)
 {
     if (! connected.load (std::memory_order_acquire))
@@ -606,7 +606,7 @@ void FaMidiTransport::handleIncomingMidiMessage (juce::MidiInput*,
     }
 }
 
-void FaMidiTransport::run()
+void FantomMidiTransport::run()
 {
     using Clock = std::chrono::steady_clock;
     auto nextSysExSend = Clock::now();
@@ -675,7 +675,7 @@ void FaMidiTransport::run()
     }
 }
 
-void FaMidiTransport::handleAsyncUpdate()
+void FantomMidiTransport::handleAsyncUpdate()
 {
     const auto notifications = pendingNotifications.exchange (0, std::memory_order_acq_rel);
 
@@ -726,7 +726,7 @@ void FaMidiTransport::handleAsyncUpdate()
         triggerAsyncUpdate();
 }
 
-void FaMidiTransport::registerConnectedClient()
+void FantomMidiTransport::registerConnectedClient()
 {
     const std::lock_guard<std::mutex> lock (connectedClientsLock);
     if (std::find (connectedClients.begin(), connectedClients.end(), this)
@@ -736,7 +736,7 @@ void FaMidiTransport::registerConnectedClient()
     }
 }
 
-void FaMidiTransport::unregisterConnectedClient() noexcept
+void FantomMidiTransport::unregisterConnectedClient() noexcept
 {
     const std::lock_guard<std::mutex> lock (connectedClientsLock);
     connectedClients.erase (
@@ -744,7 +744,7 @@ void FaMidiTransport::unregisterConnectedClient() noexcept
         connectedClients.end());
 }
 
-void FaMidiTransport::broadcastIncomingSysEx (const juce::MidiMessage& message)
+void FantomMidiTransport::broadcastIncomingSysEx (const juce::MidiMessage& message)
 {
     const auto origin = makeStatusSnapshot();
     const std::lock_guard<std::mutex> lock (connectedClientsLock);
@@ -782,7 +782,7 @@ void FaMidiTransport::broadcastIncomingSysEx (const juce::MidiMessage& message)
     }
 }
 
-bool FaMidiTransport::tryClaimPhysicalPorts()
+bool FantomMidiTransport::tryClaimPhysicalPorts()
 {
     const std::lock_guard<std::mutex> lock (physicalOwnerLock);
 
@@ -793,7 +793,7 @@ bool FaMidiTransport::tryClaimPhysicalPorts()
     return true;
 }
 
-void FaMidiTransport::releasePhysicalPorts() noexcept
+void FantomMidiTransport::releasePhysicalPorts() noexcept
 {
     const auto releasedStatus = makeStatusSnapshot();
     const std::lock_guard<std::mutex> ownerGuard (physicalOwnerLock);
@@ -827,7 +827,7 @@ void FaMidiTransport::releasePhysicalPorts() noexcept
     }
 }
 
-bool FaMidiTransport::promoteSharedClientToOwner (const juce::String& inputIdentifier,
+bool FantomMidiTransport::promoteSharedClientToOwner (const juce::String& inputIdentifier,
                                                    const juce::String& outputIdentifier)
 {
     if (! connected.load (std::memory_order_acquire)
@@ -838,7 +838,7 @@ bool FaMidiTransport::promoteSharedClientToOwner (const juce::String& inputIdent
     if (newInput == nullptr)
     {
         setStatus (ConnectionState::sharedClientConnected,
-                   "Shared FA owner closed; reconnect to restore read-back",
+                   "Shared FANTOM owner closed; reconnect to restore read-back",
                    inputIdentifier,
                    outputIdentifier);
         return false;
@@ -859,14 +859,14 @@ bool FaMidiTransport::promoteSharedClientToOwner (const juce::String& inputIdent
     }
 
     setStatus (ConnectionState::connected,
-               "Connected (shared FA owner transferred)",
+               "Connected (shared FANTOM owner transferred)",
                inputIdentifier,
                outputIdentifier);
     notify();
     return true;
 }
 
-void FaMidiTransport::setStatus (ConnectionState state,
+void FantomMidiTransport::setStatus (ConnectionState state,
                                  juce::String message,
                                  juce::String inputIdentifier,
                                  juce::String outputIdentifier)
@@ -882,7 +882,7 @@ void FaMidiTransport::setStatus (ConnectionState state,
     queueNotification (statusNotification);
 }
 
-FaMidiTransport::Status FaMidiTransport::makeStatusSnapshot() const
+FantomMidiTransport::Status FantomMidiTransport::makeStatusSnapshot() const
 {
     Status snapshot;
 
@@ -898,7 +898,7 @@ FaMidiTransport::Status FaMidiTransport::makeStatusSnapshot() const
     return snapshot;
 }
 
-bool FaMidiTransport::sendShortPacket (const ShortMidiPacket& packet)
+bool FantomMidiTransport::sendShortPacket (const ShortMidiPacket& packet)
 {
     if (! connected.load (std::memory_order_acquire)
         || packet.connectionGeneration
@@ -922,7 +922,7 @@ bool FaMidiTransport::sendShortPacket (const ShortMidiPacket& packet)
     return true;
 }
 
-bool FaMidiTransport::sendSysExMessage (const QueuedSysEx& queued)
+bool FantomMidiTransport::sendSysExMessage (const QueuedSysEx& queued)
 {
     if (! connected.load (std::memory_order_acquire)
         || queued.connectionGeneration
@@ -945,10 +945,10 @@ bool FaMidiTransport::sendSysExMessage (const QueuedSysEx& queued)
     return true;
 }
 
-void FaMidiTransport::queueNotification (std::uint32_t flags) noexcept
+void FantomMidiTransport::queueNotification (std::uint32_t flags) noexcept
 {
     pendingNotifications.fetch_or (flags, std::memory_order_release);
     triggerAsyncUpdate();
 }
 
-} // namespace fa07
+} // namespace fantom0

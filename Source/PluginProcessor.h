@@ -7,12 +7,12 @@
 #include <memory>
 #include <vector>
 
-class FA07EditorAudioProcessor final
+class Fantom0EditorAudioProcessor final
     : public juce::AudioProcessor,
       private juce::AudioProcessorValueTreeState::Listener,
       private juce::Timer {
 public:
-    enum class PartParameter {
+    enum class ZoneParameter {
         toneBankMsb,
         toneBankLsb,
         toneProgram,
@@ -21,9 +21,11 @@ public:
         cutoff,
         resonance,
         attack,
+        decay,
         release,
         mute,
-        reverbSend
+        reverbSend,
+        chorusSend
     };
 
     struct ToneSelection final {
@@ -35,20 +37,20 @@ public:
     struct UiStatus final {
         bool connected {};
         bool identified {};
-        bool selectedPartValid {};
+        bool selectedZoneValid {};
         bool reverbValid {};
         bool snapshotMatchesDevice {};
         bool pushInProgress {};
         bool identifying {};
         bool pulling {};
         bool liveWriteEnabled {};
-        int selectedPartIndex {};
-        int selectedPartReceiveChannel { 1 };
+        int selectedZoneIndex {};
+        int selectedZoneReceiveChannel { 1 };
         bool receiveChannelVerified {};
-        bool selectedPartSwitchOn { true };
-        std::uint16_t validPartsMask {};
+        bool selectedZoneSwitchOn { true };
+        std::uint16_t validZonesMask {};
         juce::String connectionText { "Disconnected" };
-        juce::String deviceText { "No FA detected" };
+        juce::String deviceText { "No FANTOM detected" };
         juce::String snapshotText { "No hardware snapshot" };
         juce::String lastError {};
     };
@@ -56,12 +58,12 @@ public:
     class Listener {
     public:
         virtual ~Listener() = default;
-        virtual void fa07StatusChanged() = 0;
-        virtual void fa07LogChanged() = 0;
+        virtual void fantomStatusChanged() = 0;
+        virtual void fantomLogChanged() = 0;
     };
 
-    FA07EditorAudioProcessor();
-    ~FA07EditorAudioProcessor() override;
+    Fantom0EditorAudioProcessor();
+    ~Fantom0EditorAudioProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -89,7 +91,7 @@ public:
     [[nodiscard]] juce::AudioProcessorValueTreeState& parameters() noexcept { return state_; }
     [[nodiscard]] const juce::AudioProcessorValueTreeState& parameters() const noexcept { return state_; }
 
-    [[nodiscard]] static juce::String partParameterId(int partIndex, PartParameter parameter);
+    [[nodiscard]] static juce::String zoneParameterId(int zoneIndex, ZoneParameter parameter);
     [[nodiscard]] static juce::String reverbSwitchParameterId();
     [[nodiscard]] static juce::String reverbTypeParameterId();
     [[nodiscard]] static juce::String liveWriteParameterId();
@@ -100,14 +102,14 @@ public:
     bool connectMidi(const juce::String& inputIdentifier, const juce::String& outputIdentifier);
     void disconnectMidi();
     void requestIdentity();
-    void pullSelectedPartFromFA();
-    void pushSelectedSnapshotToFA();
+    void pullSelectedZoneFromDevice();
+    void pushSelectedSnapshotToDevice();
     bool selectToneForSelectedPart(int msb, int lsb, int rawProgram);
     void panic();
 
-    void setSelectedPartIndex(int zeroBasedPart);
-    [[nodiscard]] int selectedPartIndex() const noexcept;
-    [[nodiscard]] ToneSelection selectedPartTone() const;
+    void setSelectedZoneIndex(int zeroBasedPart);
+    [[nodiscard]] int selectedZoneIndex() const noexcept;
+    [[nodiscard]] ToneSelection selectedZoneTone() const;
     [[nodiscard]] UiStatus uiStatus() const;
     [[nodiscard]] juce::String diagnosticLog() const;
     [[nodiscard]] juce::String desiredInputIdentifier() const;
@@ -126,5 +128,5 @@ private:
     void parameterChanged(const juce::String& parameterID, float newValue) override;
     void timerCallback() override;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FA07EditorAudioProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Fantom0EditorAudioProcessor)
 };

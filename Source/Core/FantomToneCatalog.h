@@ -6,13 +6,15 @@
 #include <string_view>
 #include <vector>
 
-namespace fa07::tones {
+namespace fantom0::tones {
 
 enum class ToneGroup : std::uint8_t
 {
-    superNatural,
-    pcm,
-    gm2,
+    user,
+    zenCore,
+    snAcoustic,
+    toneWheel,
+    modelExpansion,
 };
 
 enum class ToneType : std::uint8_t
@@ -95,9 +97,11 @@ struct ToneCsvOverlayResult
 {
     switch (group)
     {
-        case ToneGroup::superNatural: return "SuperNATURAL";
-        case ToneGroup::pcm: return "PCM";
-        case ToneGroup::gm2: return "GM2";
+        case ToneGroup::user: return "User";
+        case ToneGroup::zenCore: return "ZEN-Core";
+        case ToneGroup::snAcoustic: return "SuperNATURAL Acoustic";
+        case ToneGroup::toneWheel: return "Virtual ToneWheel";
+        case ToneGroup::modelExpansion: return "Model Expansion";
     }
 
     return {};
@@ -116,4 +120,4 @@ struct ToneCsvOverlayResult
     return {};
 }
 
-} // namespace fa07::tones
+} // namespace fantom0::tones

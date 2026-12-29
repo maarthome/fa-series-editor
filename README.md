@@ -1,95 +1,119 @@
-# FA Series Editor
+# FANTOM-0 Editor
 
-[![Early beta](https://img.shields.io/badge/status-early_beta-f0a202)](https://github.com/vvintt/fa-series-editor/releases/tag/v0.3.0-beta.1)
-[![Windows x64](https://img.shields.io/badge/platform-Windows_x64-0078d4)](https://github.com/vvintt/fa-series-editor/releases/tag/v0.3.0-beta.1)
-[![AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-663399)](LICENSE)
+> **Early work in progress — adapted from [FA Series Editor](https://github.com/vvintt/fa-series-editor) v0.3.0-beta.1**
 
-> **Early beta — v0.3.0-beta.1**
+Unofficial open-source Windows VST3 and Standalone hardware editor / MIDI
+bridge for the Roland **FANTOM-06, FANTOM-07 and FANTOM-08**.
 
-Unofficial open-source Windows VST3 and Standalone hardware editor/MIDI
-bridge for Roland FA-06, FA-07, and FA-08.
+This is a fork of vvintt's FA Series Editor retargeted from the FA-06/07/08
+(Studio Set, model ID `00 00 77`) to the FANTOM-0 series (Scene, model ID
+`00 00 00 5B`). The two instruments share Roland's RQ1/DT1 transport but almost
+nothing else: the parameter address map, the zone block layout and the bank
+numbering are all different.
 
-FA Series Editor lets each MIDI track select one of the 16 FA Parts, routes
-incoming MIDI to that Part's actual Receive Channel, and provides safe
-read/write control of common Temporary Studio Set parameters.
+FANTOM-0 Editor lets each MIDI track select one of the 16 Scene Zones, routes
+incoming MIDI to that Zone's actual Receive Channel, and provides safe
+read/write control of common Temporary Scene parameters.
 
-The plug-in does not generate or return audio. Route the FA's sound to a
+The plug-in does not generate or return audio. Route the FANTOM's sound to a
 separate audio track through USB Audio or an audio interface.
 
-[Русская инструкция](README.ru.md)
+## What changed from the FA version
 
-![FA Series Editor beta interface](docs/images/fa-series-editor-v0.3.0-beta.png)
+| | FA-06/07/08 | FANTOM-06/07/08 |
+|---|---|---|
+| Model ID | `00 00 77` (3 bytes) | `00 00 00 5B` (4 bytes) |
+| Edited buffer | Temporary Studio Set `18 00 00 00` | Temporary Scene `02 00 00 00` |
+| Per-part block | Studio Set Part `18 00 20 00`+, size `4C` | Scene Zone `02 00 10 00`+, size `49` |
+| Tone tuple offset | `06` / `07` / `08` | `00` / `01` / `02` |
+| Receive channel offset | `00` | `03` |
+| Level / Pan offset | `09` / `0A` | `07` / `08` |
+| Filter/env offsets | `13`–`17` (no decay) | `11`–`15` (decay included) |
+| Reverb send offset | `2C` | `24` (chorus send at `23`) |
+| Reverb block | Studio Set Reverb `18 00 02 00` | Scene Reverb `02 00 03 00`, 8 types |
+| Chorus | not edited | Scene Chorus `02 00 02 00`, 10 types |
+| Identity Reply | documented, model decoded | **not documented by Roland** — see below |
 
-## Download
+Two parameters are new in this fork: per-zone **Decay Offset** and per-zone
+**Chorus Send**, both of which the FANTOM-0 Scene Zone block exposes and the FA
+did not.
 
-Download the Windows x64 beta and `SHA256SUMS.txt` from the
-[v0.3.0-beta.1 release](https://github.com/vvintt/fa-series-editor/releases/tag/v0.3.0-beta.1).
+### Identity handling
 
-The binaries are not digitally code-signed. Windows SmartScreen or antivirus
-software may show an unknown-publisher/reputation warning. Download only from
-this repository, verify the SHA-256 checksum, and continue only if you trust
-the asset.
-
-To install the VST3, extract the archive and copy the complete
-`FA Editor.vst3` directory to:
-
-```text
-%LOCALAPPDATA%\Programs\Common\VST3
-```
-
-Then rescan VST3 plug-ins or restart the DAW. The release contains no installer
-and performs no automatic updates.
+Roland's FANTOM-06/07/08 MIDI Implementation documents RQ1 and DT1 but **not**
+the Universal Identity Reply, so this fork does not pretend to decode a model
+name from it. `Identify` accepts any Roland reply and reports its family, member
+and version bytes verbatim. What actually proves the instrument is a FANTOM-0 is
+`Pull`: a successful Temporary Scene read addressed with model ID
+`00 00 00 5B`. `Push` still requires both a reply and a valid pull, exactly as
+upstream required Identity plus a valid pull.
 
 ## Features
 
 - Windows x64 VST3 and Standalone applications.
-- One plug-in instance per MIDI track, independently selecting FA Part 01–16.
-- Automatic routing of Note, CC, Pitch Bend, and other Channel Voice messages
-  to the selected Part's Receive Channel.
-- Multiple instances share one FA MIDI/SysEx session inside the same DAW
+- One plug-in instance per MIDI track, independently selecting Zone 01–16.
+- Automatic routing of Note, CC, Pitch Bend and other Channel Voice messages
+  to the selected Zone's Receive Channel.
+- Multiple instances share one FANTOM MIDI/SysEx session inside the same DAW
   process, including safe owner handoff.
-- Level, Pan, Cutoff, Resonance, Attack, Release, Mute, and Reverb Send for
-  every Part.
-- Studio Reverb switch and algorithm.
-- Explicit `Pull from FA` and `Push to FA` operations with SysEx checksum and
-  read-back verification.
+- Level, Pan, Cutoff, Resonance, Attack, Decay, Release, Mute, Reverb Send and
+  Chorus Send for every Zone.
+- Scene Reverb switch and type (8 types).
+- Explicit `Pull from FANTOM` and `Push to FANTOM` operations with SysEx
+  checksum and read-back verification.
 - Tone selection by list or previous/next buttons.
-- A numeric 2,438-entry interoperability catalog without redistributed Roland
-  factory names.
+- A numeric bank-slot catalog without redistributed Roland factory names.
 - Optional local `tones.csv` labels supplied by the user.
-- DAW project-state recall and 179 automatable editor parameters.
+- DAW project-state recall and 211 automatable editor parameters.
 
-## Ableton Live: 16-Part workflow
+## 16-Zone workflow
 
-1. Connect the FA through its normal USB MIDI ports, not the `CTRL`/`DAW CTRL`
-   ports.
-2. Add FA Series Editor to the first MIDI track.
-3. Run `Connect → Identify → Pull from FA`.
+1. Connect the FANTOM through its normal USB MIDI ports, not the `CTRL` ports.
+2. Add FANTOM-0 Editor to the first MIDI track.
+3. Run `Connect → Identify → Pull from FANTOM`.
 4. Add a separate plug-in instance to every additional MIDI track you need.
-5. Click `Connect` in each instance and select `PART 01…16`.
+5. Click `Connect` in each instance and select `ZONE 01…16`.
 6. Leave MIDI clips on any input channel. The plug-in rewrites Channel Voice
-   messages to the selected Part's verified Receive Channel.
-7. Return the FA's sound through a separate Audio Track.
+   messages to the selected Zone's verified Receive Channel.
+7. Return the FANTOM's sound through a separate Audio Track.
 
-Before Pull, the safe fallback is `Part N → MIDI Channel N`. Pull reads the
-actual Receive Channel and Part Switch from the current Studio Set.
+Before Pull, the safe fallback is `Zone N → MIDI Channel N`. Pull reads the
+actual Receive Channel and Zone Receive Switch from the current Scene.
 
-If two Parts use the same Receive Channel, both may sound together. If Part
-Switch is off, the editor warns but does not enable it automatically. Shared
-sessions work only between instances hosted in the same DAW process. Do not
-run the Standalone application while a connected VST3 instance uses the same
+If two Zones use the same Receive Channel, both may sound together. If the Zone
+Receive Switch is off, the editor warns but does not enable it automatically.
+Shared sessions work only between instances hosted in the same DAW process. Do
+not run the Standalone application while a connected VST3 instance uses the same
 ports.
 
 ## Tone catalog and local names
 
 The public build intentionally contains no Roland factory tone-name list. It
-uses numeric entries such as `SN-A 001`, `SN-S 0001`, and `PCM-S 0001`. Tone
-selection, arrows, and MSB/LSB/Program changes still work normally.
+uses numeric slot labels such as `USER 001`, `ZEN 0001`, `SN-A 001`, `VTW 001`
+and `MDL 0001`. Tone selection, arrows and MSB/LSB/Program changes work
+normally regardless.
+
+The bank topology is built from the bank-select values this fork could source:
+
+| Group | Bank MSB | Bank LSB | Programs |
+|---|---|---|---|
+| User Tone | 87 | 0 | 0–127 |
+| ZEN-Core preset | 87 | 64–95 | 0–127 |
+| SuperNATURAL Acoustic preset | 89 | 65 | 0–127 |
+| Virtual ToneWheel preset | 91 | 65 | 0–127 |
+| Model Expansion | 97 | 64, 66, 68, 70 | 0–127 |
+
+Only the User Tone row comes straight from the MIDI Implementation; the others
+come from the bank values Roland's FANTOM-06/07/08 Sound List prints. The
+ZEN-Core preset span is deliberately a **superset** — every LSB from 64 to 95 is
+listed, which covers each preset bank while leaving some slots empty on the
+instrument. Selecting an empty slot is harmless: the FANTOM keeps its current
+tone. **Drum-kit banks are deliberately absent** rather than guessed.
 
 Optional names and categories can be added locally at:
 
 ```text
-%LOCALAPPDATA%\FA Series Editor\tones.csv
+%LOCALAPPDATA%\FANTOM-0 Editor\tones.csv
 ```
 
 CSV header:
@@ -98,26 +122,25 @@ CSV header:
 msb,lsb,program,name,category
 ```
 
-`msb`, `lsb`, and `program` are raw decimal MIDI values from 0 to 127;
-`program` is zero-based. An overlay row changes only the local display name and
-category of an existing tuple. It cannot change MIDI addresses, catalog order,
-or hardware behaviour. Missing or invalid files safely leave the numeric
+`msb`, `lsb` and `program` are raw decimal MIDI values from 0 to 127; `program`
+is zero-based. An overlay row changes only the local display name and category
+of a tuple already in the catalog. It cannot change MIDI addresses, catalog
+order or hardware behaviour. Missing or invalid files safely leave the numeric
 catalog active.
 
 Only enter data that you have permission to use. Do not submit tone-name tables
 or private CSV files in issues or pull requests.
 
-## Important beta and write-safety notes
+## Write-safety notes
 
-Save your DAW project and Studio Set before testing this early beta in an
-important session.
+Save your DAW project and Scene before testing this in an important session.
 
 - `Connect` and loading a DAW project do not write to the synthesizer.
-- `Push to FA` requires Identity and a valid Pull, asks for confirmation, and
-  verifies the result by reading it back.
+- `Push to FANTOM` requires an Identity reply and a valid Pull, asks for
+  confirmation, and verifies the result by reading it back.
 - `Live Write` is off by default and turns off again when a project is loaded.
-- The editor changes only the Temporary Studio Set. It does not perform User
-  Write or write User Memory.
+- The editor changes only the Temporary Scene. It does not perform User Write
+  or write User Memory.
 - Panic sends All Sound Off and All Notes Off.
 
 ## Build from source
@@ -128,61 +151,70 @@ pinned JUCE 8.0.13 source automatically.
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release --target FA07Editor_VST3 FA07Editor_Standalone FA07Probe
+cmake --build build --config Release --target Fantom0Editor_VST3 Fantom0Editor_Standalone Fantom0Probe
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-JUCE-free protocol tests can be built separately:
+JUCE-free protocol tests can be built separately, on Windows or Linux:
 
 ```powershell
-cmake -S . -B build-core -DFA07_BUILD_PLUGIN=OFF
+cmake -S . -B build-core -DFANTOM0_BUILD_PLUGIN=OFF
 cmake --build build-core --config Release
 ctest --test-dir build-core -C Release --output-on-failure
+```
+
+These tests include Roland's own worked checksum example from the
+FANTOM-06/07/08 MIDI Implementation (Scene Level = 74).
+
+To install the VST3, copy the complete `FANTOM-0 Editor.vst3` directory to:
+
+```text
+%LOCALAPPDATA%\Programs\Common\VST3
 ```
 
 Read-only hardware and shared-session diagnostics:
 
 ```powershell
-build\FA07Probe_artefacts\Release\FA07Probe.exe
-build\FA07Probe_artefacts\Release\FA07Probe.exe --verify-shared-session
+build\Fantom0Probe_artefacts\Release\Fantom0Probe.exe
+build\Fantom0Probe_artefacts\Release\Fantom0Probe.exe --verify-shared-session
 ```
 
 ## Current limitations
 
-- Early beta and unsigned Windows binaries.
-- No macOS or Linux release.
+- Address map ported from the documentation; not yet verified against hardware.
+- Drum-kit bank-select values are not included.
+- The ZEN-Core preset bank span is a superset and lists some empty slots.
+- No macOS or Linux release (the protocol core does build and test on Linux).
 - Shared sessions require instances in the same host process.
 - The VST3 audio output is intentionally silent; hardware audio returns
   separately.
 - No User Memory write.
-- No complete Tone, MFX, PCM, or SuperNATURAL editor yet.
-- No sampler, sequencer, SD/file, firmware, ROM, or librarian operations.
+- Scene Chorus switch/type addresses are defined but not yet bound to UI
+  controls (only per-zone Chorus Send is editable).
+- No complete Tone, MFX, Drum Kit or Model-expansion editor.
+- No sampler, sequencer, SD/file, firmware, ROM or librarian operations.
 - Proprietary Roland tone names are not bundled.
 
 ## Protocol references
 
-- [Roland FA-06/FA-07/FA-08 MIDI Implementation](https://static.roland.com/assets/media/pdf/FA-06_07_08_MIDI_Imple_eng01_W.pdf)
-- [Roland FA-06/FA-07/FA-08 Parameter Guide](https://static.roland.com/assets/media/pdf/FA-06_07_08_Parameter_eng01_W.pdf)
-- [Ableton: VST plug-ins on Windows](https://help.ableton.com/hc/en-us/articles/209071729-Using-VST-plug-ins-on-Windows)
+- [Roland FANTOM-06/07/08 MIDI Implementation](https://files.kraftmusic.com/media/ownersmanual/Roland_Fantom-08_MIDI_Implementation.pdf)
+- [Roland FANTOM-06/07/08 Sound List](https://static.roland.com/assets/media/pdf/FANTOM-06_07_08_SoundList_multi01_W.pdf)
 
 ## Licence
 
 Copyright © 2026 vvintt and contributors.
 
-FA Series Editor is free software licensed under the
-[GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). JUCE
-8.0.13 is used under its AGPL licensing option. See
-[third-party notices](THIRD_PARTY_NOTICES.md).
+FANTOM-0 Editor is free software licensed under the
+[GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`), the
+same licence as the FA Series Editor it is derived from. JUCE 8.0.13 is used
+under its AGPL licensing option. See [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Unofficial project notice
 
-Roland, FA-06, FA-07, FA-08, and SuperNATURAL are trademarks or registered
+Roland, FANTOM, ZEN-Core and SuperNATURAL are trademarks or registered
 trademarks of Roland Corporation. This independent project is not affiliated
-with, endorsed by, sponsored by, or supported by Roland Corporation. Product
+with, endorsed by, sponsored by or supported by Roland Corporation. Product
 names are used solely to identify compatible hardware.
 
-Ableton is a trademark of Ableton AG. This project is not affiliated with or
-endorsed by Ableton AG.
-
-No Roland manuals, factory tone-name tables, samples, firmware, ROM data, or
+No Roland manuals, factory tone-name tables, samples, firmware, ROM data or
 expansion content are distributed with this project.

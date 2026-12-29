@@ -1,7 +1,7 @@
-#include "Core/FaAddresses.h"
-#include "Core/FaMidiRouting.h"
-#include "Core/FaToneCatalog.h"
-#include "Core/RolandFaProtocol.h"
+#include "Core/FantomAddresses.h"
+#include "Core/FantomMidiRouting.h"
+#include "Core/FantomToneCatalog.h"
+#include "Core/RolandFantomProtocol.h"
 
 #include <algorithm>
 #include <array>
@@ -14,8 +14,8 @@
 
 namespace {
 
-using namespace fa07;
-using namespace fa07::protocol;
+using namespace fantom0;
+using namespace fantom0::protocol;
 
 class TestRunner final {
 public:
@@ -55,108 +55,154 @@ private:
     int failures_ {};
 };
 
-void testOfficialReverbRoom2Frame(TestRunner& tests)
+void testOfficialSceneLevelFrame(TestRunner& tests)
 {
-    // Official Roland example: set Temporary Studio Set Reverb Type to Room 2.
+    // Roland's own worked example in the FANTOM-06/07/08 MIDI Implementation:
+    // Temporary Scene (02 00 00 00H) + Scene Common (00 00 00H) + Scene Level
+    // (00 10H) set to 74 (4AH), device ID 17 (10H), model ID 00 00 00 5BH.
     const Bytes expected {
-        0xF0, 0x41, 0x10, 0x00, 0x00, 0x77, 0x12,
-        0x18, 0x00, 0x02, 0x01, 0x02, 0x63, 0xF7
+        0xF0, 0x41, 0x10, 0x00, 0x00, 0x00, 0x5B, 0x12,
+        0x02, 0x00, 0x00, 0x10, 0x4A, 0x24, 0xF7
     };
-    const std::array<Byte, 1> room2 { 0x02 };
+    const std::array<Byte, 1> level74 { 0x4A };
 
-    const auto encoded = buildDt1(kDefaultDeviceId, addresses::kReverbType, room2);
-    tests.expect(encoded == expected, "DT1 encoder matches Roland's Reverb Room 2 frame");
+    const auto encoded = buildDt1(kDefaultDeviceId, addresses::kSceneLevel, level74);
+    tests.expect(encoded == expected, "DT1 encoder matches Roland's Scene Level example");
 
     const auto parsed = parse(expected);
-    tests.expect(static_cast<bool>(parsed), "official Reverb Room 2 frame parses");
+    tests.expect(static_cast<bool>(parsed), "official Scene Level frame parses");
     const auto* message = parsed.message
         ? std::get_if<Dt1Message>(&*parsed.message)
         : nullptr;
     tests.expect(message != nullptr, "official frame is classified as DT1");
     if (message != nullptr) {
         tests.expect(message->deviceId == 0x10, "DT1 device ID is preserved");
-        tests.expect(message->address == addresses::kReverbType, "DT1 address is decoded");
-        tests.expect(message->data == Bytes { 0x02 }, "DT1 data is decoded");
+        tests.expect(message->address == addresses::kSceneLevel, "DT1 address is decoded");
+        tests.expect(message->data == Bytes { 0x4A }, "DT1 data is decoded");
     }
 
-    const std::array<Byte, 5> checksumInput { 0x18, 0x00, 0x02, 0x01, 0x02 };
-    tests.expect(rolandChecksum(checksumInput) == 0x63, "official checksum is 0x63");
+    const std::array<Byte, 5> checksumInput { 0x02, 0x00, 0x00, 0x10, 0x4A };
+    tests.expect(rolandChecksum(checksumInput) == 0x24, "official checksum is 0x24");
+
+    // The address map puts Scene Common at the Temporary Scene start address.
+    tests.expect(addresses::kSceneCommon == addresses::kTemporaryScene,
+                 "Scene Common starts at the Temporary Scene address");
+    tests.expect(addresses::kTemporaryScene.advancedBy(addresses::kSceneLevelOffset.value())
+                     == addresses::kSceneLevel,
+                 "Scene Level is Temporary Scene + 00 10H");
 }
 
-void testPart1Rq1Frame(TestRunner& tests)
+void testZone1Rq1Frame(TestRunner& tests)
 {
     const Bytes expected {
-        0xF0, 0x41, 0x10, 0x00, 0x00, 0x77, 0x11,
-        0x18, 0x00, 0x20, 0x00,
-        0x00, 0x00, 0x00, 0x4C,
-        0x7C, 0xF7
+        0xF0, 0x41, 0x10, 0x00, 0x00, 0x00, 0x5B, 0x11,
+        0x02, 0x00, 0x10, 0x00,
+        0x00, 0x00, 0x00, 0x49,
+        0x25, 0xF7
     };
 
     const auto encoded = buildRq1(
         kDefaultDeviceId,
-        addresses::studioSetPart(0),
-        addresses::kStudioSetPartSize);
-    tests.expect(encoded == expected, "Part 1 RQ1 frame has Roland checksum 0x7C");
+        addresses::sceneZone(0),
+        addresses::kSceneZoneSize);
+    tests.expect(encoded == expected, "Zone 1 RQ1 frame has Roland checksum 0x25");
 
     const auto parsed = parse(expected);
-    tests.expect(static_cast<bool>(parsed), "Part 1 RQ1 frame parses");
+    tests.expect(static_cast<bool>(parsed), "Zone 1 RQ1 frame parses");
     const auto* message = parsed.message
         ? std::get_if<Rq1Message>(&*parsed.message)
         : nullptr;
-    tests.expect(message != nullptr, "Part 1 request is classified as RQ1");
+    tests.expect(message != nullptr, "Zone 1 request is classified as RQ1");
     if (message != nullptr) {
-        tests.expect(message->address == Address { 0x18, 0x00, 0x20, 0x00 },
+        tests.expect(message->address == Address { 0x02, 0x00, 0x10, 0x00 },
                      "RQ1 address is decoded");
-        tests.expect(message->size == Address { 0x00, 0x00, 0x00, 0x4C },
+        tests.expect(message->size == Address { 0x00, 0x00, 0x00, 0x49 },
                      "RQ1 size is decoded");
     }
 
-    tests.expect(addresses::studioSetPart(15) == Address { 0x18, 0x00, 0x2F, 0x00 },
-                 "zero-based Part 16 address is correct");
+    tests.expect(addresses::sceneZone(15) == Address { 0x02, 0x00, 0x1F, 0x00 },
+                 "zero-based Zone 16 address is correct");
     tests.expect(
-        addresses::studioSetPartParameter(0, addresses::kPartLevelOffset)
-            == Address { 0x18, 0x00, 0x20, 0x09 },
-        "Part 1 level address uses offset 0x09");
+        addresses::sceneZoneParameter(0, addresses::kZoneLevelOffset)
+            == Address { 0x02, 0x00, 0x10, 0x07 },
+        "Zone 1 level address uses offset 0x07");
+    tests.expect(
+        addresses::sceneZoneParameter(0, addresses::kZoneReceiveChannelOffset)
+            == Address { 0x02, 0x00, 0x10, 0x03 },
+        "Zone 1 receive channel uses offset 0x03");
+    tests.expect(
+        buildRq1(kDefaultDeviceId, addresses::sceneZone(15), addresses::kSceneZoneSize)
+            == Bytes { 0xF0, 0x41, 0x10, 0x00, 0x00, 0x00, 0x5B, 0x11,
+                       0x02, 0x00, 0x1F, 0x00, 0x00, 0x00, 0x00, 0x49, 0x16, 0xF7 },
+        "Zone 16 RQ1 frame has Roland checksum 0x16");
+    tests.expectThrows([] { static_cast<void>(addresses::sceneZone(16)); },
+                       "zone index 16 is rejected");
 }
 
-void testAttackReleaseAddressesAndFrames(TestRunner& tests)
+void testEnvelopeOffsetAddressesAndFrames(TestRunner& tests)
 {
-    const auto attack = addresses::studioSetPartParameter(0, addresses::kPartAttackOffset);
-    const auto release = addresses::studioSetPartParameter(0, addresses::kPartReleaseOffset);
-    tests.expect(attack == Address { 0x18, 0x00, 0x20, 0x15 },
-                 "Part 1 Attack Offset address is correct");
-    tests.expect(release == Address { 0x18, 0x00, 0x20, 0x17 },
-                 "Part 1 Release Offset address is correct");
-    tests.expect(addresses::studioSetPartParameter(15, addresses::kPartAttackOffset)
-                     == Address { 0x18, 0x00, 0x2F, 0x15 },
-                 "Part 16 Attack Offset address is correct");
-    tests.expect(addresses::studioSetPartParameter(15, addresses::kPartReleaseOffset)
-                     == Address { 0x18, 0x00, 0x2F, 0x17 },
-                 "Part 16 Release Offset address is correct");
+    const auto attack = addresses::sceneZoneParameter(0, addresses::kZoneAttackOffset);
+    const auto decay = addresses::sceneZoneParameter(0, addresses::kZoneDecayOffset);
+    const auto release = addresses::sceneZoneParameter(0, addresses::kZoneReleaseOffset);
+    tests.expect(attack == Address { 0x02, 0x00, 0x10, 0x13 },
+                 "Zone 1 Attack Offset address is correct");
+    tests.expect(decay == Address { 0x02, 0x00, 0x10, 0x14 },
+                 "Zone 1 Decay Offset address is correct");
+    tests.expect(release == Address { 0x02, 0x00, 0x10, 0x15 },
+                 "Zone 1 Release Offset address is correct");
+    tests.expect(addresses::sceneZoneParameter(15, addresses::kZoneAttackOffset)
+                     == Address { 0x02, 0x00, 0x1F, 0x13 },
+                 "Zone 16 Attack Offset address is correct");
+    tests.expect(addresses::sceneZoneParameter(15, addresses::kZoneReleaseOffset)
+                     == Address { 0x02, 0x00, 0x1F, 0x15 },
+                 "Zone 16 Release Offset address is correct");
+    tests.expect(addresses::sceneZoneParameter(0, addresses::kZoneCutoffOffset)
+                     == Address { 0x02, 0x00, 0x10, 0x11 },
+                 "Zone 1 Cutoff Offset address is correct");
+    tests.expect(addresses::sceneZoneParameter(0, addresses::kZoneChorusSendOffset)
+                     == Address { 0x02, 0x00, 0x10, 0x23 },
+                 "Zone 1 Chorus Send address is correct");
+    tests.expect(addresses::sceneZoneParameter(0, addresses::kZoneReverbSendOffset)
+                     == Address { 0x02, 0x00, 0x10, 0x24 },
+                 "Zone 1 Reverb Send address is correct");
 
     const std::array<Byte, 1> centre { 0x40 };
     tests.expect(buildDt1(kDefaultDeviceId, attack, centre) == Bytes {
-                     0xF0, 0x41, 0x10, 0x00, 0x00, 0x77, 0x12,
-                     0x18, 0x00, 0x20, 0x15, 0x40, 0x73, 0xF7 },
+                     0xF0, 0x41, 0x10, 0x00, 0x00, 0x00, 0x5B, 0x12,
+                     0x02, 0x00, 0x10, 0x13, 0x40, 0x1B, 0xF7 },
                  "Attack Offset zero encodes as raw 0x40 with Roland checksum");
+    tests.expect(buildDt1(kDefaultDeviceId, decay, centre) == Bytes {
+                     0xF0, 0x41, 0x10, 0x00, 0x00, 0x00, 0x5B, 0x12,
+                     0x02, 0x00, 0x10, 0x14, 0x40, 0x1A, 0xF7 },
+                 "Decay Offset zero encodes as raw 0x40 with Roland checksum");
     tests.expect(buildDt1(kDefaultDeviceId, release, centre) == Bytes {
-                     0xF0, 0x41, 0x10, 0x00, 0x00, 0x77, 0x12,
-                     0x18, 0x00, 0x20, 0x17, 0x40, 0x71, 0xF7 },
+                     0xF0, 0x41, 0x10, 0x00, 0x00, 0x00, 0x5B, 0x12,
+                     0x02, 0x00, 0x10, 0x15, 0x40, 0x19, 0xF7 },
                  "Release Offset zero encodes as raw 0x40 with Roland checksum");
+
+    // Scene Reverb and Scene Chorus both start with Switch, Type and Level.
+    tests.expect(addresses::kReverbSwitch == Address { 0x02, 0x00, 0x03, 0x00 }
+                     && addresses::kReverbType == Address { 0x02, 0x00, 0x03, 0x01 }
+                     && addresses::kReverbLevel == Address { 0x02, 0x00, 0x03, 0x02 },
+                 "Scene Reverb switch, type and level addresses are correct");
+    tests.expect(addresses::kChorusSwitch == Address { 0x02, 0x00, 0x02, 0x00 }
+                     && addresses::kChorusType == Address { 0x02, 0x00, 0x02, 0x01 }
+                     && addresses::kChorusLevel == Address { 0x02, 0x00, 0x02, 0x02 },
+                 "Scene Chorus switch, type and level addresses are correct");
 }
 
 void testToneSelectionAddressAndFrame(TestRunner& tests)
 {
-    const auto address = addresses::studioSetPartParameter(
-        0, addresses::kPartToneBankMsbOffset);
-    tests.expect(address == Address { 0x18, 0x00, 0x20, 0x06 },
-                 "Part 1 tone tuple starts at offset 0x06");
-    tests.expect(addresses::studioSetPartParameter(15, addresses::kPartToneProgramOffset)
-                     == Address { 0x18, 0x00, 0x2F, 0x08 },
-                 "Part 16 tone Program address is correct");
+    const auto address = addresses::sceneZoneParameter(
+        0, addresses::kZoneToneBankMsbOffset);
+    tests.expect(address == Address { 0x02, 0x00, 0x10, 0x00 },
+                 "Zone 1 tone tuple starts at offset 0x00");
+    tests.expect(addresses::sceneZoneParameter(15, addresses::kZoneToneProgramOffset)
+                     == Address { 0x02, 0x00, 0x1F, 0x02 },
+                 "Zone 16 tone Program address is correct");
 
     // A displayed Program 1 is stored/transmitted as raw MIDI Program 0.
-    const std::array<Byte, 3> firstTone { 89, 64, 0 };
+    const std::array<Byte, 3> firstTone { 87, 0, 0 };
     const auto frame = buildDt1(kDefaultDeviceId, address, firstTone);
     const auto parsed = parse(frame);
     const auto* message = parsed.message
@@ -165,43 +211,37 @@ void testToneSelectionAddressAndFrame(TestRunner& tests)
     tests.expect(message != nullptr, "contiguous tone tuple DT1 parses");
     if (message != nullptr) {
         tests.expect(message->address == address, "tone tuple DT1 preserves address");
-        tests.expect(message->data == Bytes { 89, 64, 0 },
+        tests.expect(message->data == Bytes { 87, 0, 0 },
                      "tone tuple stores PC as a zero-based byte");
     }
 }
 
 void testFactoryToneCatalog(TestRunner& tests)
 {
-    using namespace fa07::tones;
+    using namespace fantom0::tones;
     const auto catalog = factoryToneCatalog();
-    tests.expect(catalog.size() == 2438, "factory catalog contains all 2438 supported tuples");
+    tests.expect(catalog.size() == 4992, "factory catalog contains all 4992 bank slots");
 
+    std::size_t userTones = 0;
+    std::size_t zenCoreTones = 0;
     std::size_t snAcoustic = 0;
-    std::size_t snSynth = 0;
-    std::size_t snDrum = 0;
-    std::size_t pcmSynth = 0;
-    std::size_t pcmDrum = 0;
-    std::size_t gm2Tone = 0;
-    std::size_t gm2Drum = 0;
+    std::size_t toneWheel = 0;
+    std::size_t modelExpansion = 0;
     std::set<std::uint32_t> tuples;
     for (const auto& entry : catalog) {
         tuples.insert((static_cast<std::uint32_t>(entry.midi.bankMsb) << 16U)
                       | (static_cast<std::uint32_t>(entry.midi.bankLsb) << 8U)
                       | entry.midi.program);
-        if (entry.group == ToneGroup::superNatural && entry.type == ToneType::acousticTone)
+        if (entry.group == ToneGroup::user)
+            ++userTones;
+        else if (entry.group == ToneGroup::zenCore)
+            ++zenCoreTones;
+        else if (entry.group == ToneGroup::snAcoustic)
             ++snAcoustic;
-        else if (entry.group == ToneGroup::superNatural && entry.type == ToneType::synthTone)
-            ++snSynth;
-        else if (entry.group == ToneGroup::superNatural && entry.type == ToneType::drumKit)
-            ++snDrum;
-        else if (entry.group == ToneGroup::pcm && entry.type == ToneType::synthTone)
-            ++pcmSynth;
-        else if (entry.group == ToneGroup::pcm && entry.type == ToneType::drumKit)
-            ++pcmDrum;
-        else if (entry.group == ToneGroup::gm2 && entry.type == ToneType::tone)
-            ++gm2Tone;
-        else if (entry.group == ToneGroup::gm2 && entry.type == ToneType::drumKit)
-            ++gm2Drum;
+        else if (entry.group == ToneGroup::toneWheel)
+            ++toneWheel;
+        else if (entry.group == ToneGroup::modelExpansion)
+            ++modelExpansion;
     }
     tests.expect(tuples.size() == catalog.size(), "factory tone MIDI tuples are unique");
     std::uint64_t tupleOrderHash = 0xcbf29ce484222325ULL;
@@ -213,38 +253,44 @@ void testFactoryToneCatalog(TestRunner& tests)
             tupleOrderHash *= 0x100000001b3ULL;
         }
     }
-    tests.expect(tupleOrderHash == 0xcd938aed6d76f9e2ULL,
-                 "generated MIDI tuples and ordering match the interoperability table");
-    tests.expect(snAcoustic == 100 && snSynth == 1115 && snDrum == 5,
-                 "SN catalog type counts are correct");
-    tests.expect(pcmSynth == 897 && pcmDrum == 56,
-                 "PCM catalog type counts are correct");
-    tests.expect(gm2Tone == 256 && gm2Drum == 9,
-                 "GM2 catalog type counts are correct");
+    tests.expect(tupleOrderHash == 0x43692d6e6be572a5ULL,
+                 "generated MIDI tuples and ordering match the bank-group topology");
+    tests.expect(userTones == 128 && zenCoreTones == 4096,
+                 "User and ZEN-Core bank slot counts are correct");
+    tests.expect(snAcoustic == 128 && toneWheel == 128 && modelExpansion == 512,
+                 "SN-A, ToneWheel and Model Expansion bank slot counts are correct");
 
-    tests.expect(catalog[0].name == "SN-A 001" && catalog[99].name == "SN-A 100",
-                 "SN-A defaults use generic three-digit labels");
-    tests.expect(catalog[100].name == "SN-S 0001"
-                     && catalog[1214].name == "SN-S 1115",
-                 "SN-S defaults use generic four-digit labels");
-    tests.expect(catalog[1215].name == "SN-D 001"
-                     && catalog[1219].name == "SN-D 005",
-                 "SN drum defaults use generic labels");
-    tests.expect(catalog[1220].name == "PCM-S 0001"
-                     && catalog[2116].name == "PCM-S 0897",
-                 "PCM synth defaults use generic four-digit labels");
-    tests.expect(catalog[2117].name == "PCM-D 001"
-                     && catalog[2172].name == "PCM-D 056",
-                 "PCM drum defaults use generic labels");
-    tests.expect(catalog[2173].name == "GM2 001"
-                     && catalog[2428].name == "GM2 256",
-                 "GM2 tone defaults use generic labels");
-    tests.expect(catalog[2429].name == "GM2-D 001"
-                     && catalog[2437].name == "GM2-D 009",
-                 "GM2 drum defaults use generic labels");
+    // Documented bank-select values: User Tone is MSB 87 / LSB 0, the ZEN-Core
+    // preset span starts at LSB 64, SN-A preset is MSB 89 / LSB 65, the virtual
+    // tone wheel organ is MSB 91 / LSB 65, and the first model expansion bank is
+    // MSB 97 / LSB 64.
+    tests.expect(catalog[0].midi == ToneTuple { 87, 0, 0 }
+                     && catalog[127].midi == ToneTuple { 87, 0, 127 },
+                 "User bank occupies MSB 87 / LSB 0");
+    tests.expect(catalog[128].midi == ToneTuple { 87, 64, 0 }
+                     && catalog[4223].midi == ToneTuple { 87, 95, 127 },
+                 "ZEN-Core preset span runs from LSB 64 to LSB 95");
+    tests.expect(catalog[4224].midi == ToneTuple { 89, 65, 0 },
+                 "SN-A preset bank is MSB 89 / LSB 65");
+    tests.expect(catalog[4352].midi == ToneTuple { 91, 65, 0 },
+                 "virtual tone wheel bank is MSB 91 / LSB 65");
+    tests.expect(catalog[4480].midi == ToneTuple { 97, 64, 0 }
+                     && catalog[4991].midi == ToneTuple { 97, 70, 127 },
+                 "model expansion banks step MSB 97 / LSB 64, 66, 68, 70");
 
-    const std::array<std::string_view, 7> genericPrefixes {
-        "SN-A ", "SN-S ", "SN-D ", "PCM-S ", "PCM-D ", "GM2 ", "GM2-D ",
+    tests.expect(catalog[0].name == "USER 001" && catalog[127].name == "USER 128",
+                 "User slots use generic three-digit labels");
+    tests.expect(catalog[128].name == "ZEN 0001" && catalog[4223].name == "ZEN 4096",
+                 "ZEN-Core slots use generic four-digit labels");
+    tests.expect(catalog[4224].name == "SN-A 001" && catalog[4351].name == "SN-A 128",
+                 "SN-A slots use generic three-digit labels");
+    tests.expect(catalog[4352].name == "VTW 001" && catalog[4479].name == "VTW 128",
+                 "ToneWheel slots use generic three-digit labels");
+    tests.expect(catalog[4480].name == "MDL 0001" && catalog[4991].name == "MDL 0512",
+                 "Model Expansion slots use generic four-digit labels");
+
+    const std::array<std::string_view, 5> genericPrefixes {
+        "USER ", "ZEN ", "SN-A ", "VTW ", "MDL ",
     };
     const auto allNamesAreGeneric = std::all_of(
         catalog.begin(), catalog.end(),
@@ -255,32 +301,32 @@ void testFactoryToneCatalog(TestRunner& tests)
         });
     tests.expect(allNamesAreGeneric, "public catalog exposes only generic numeric names");
 
-    const auto* firstTone = findFactoryTone({ 89, 64, 0 });
-    tests.expect(firstTone != nullptr && firstTone->name == "SN-A 001",
+    const auto* firstTone = findFactoryTone({ 87, 0, 0 });
+    tests.expect(firstTone != nullptr && firstTone->name == "USER 001",
                  "factory tuple lookup uses raw zero-based Program values");
     tests.expect(findFactoryTone({ 1, 2, 3 }) == nullptr,
                  "factory tuple lookup rejects an unlisted bank");
-    const auto search = searchFactoryTones("sn-a 001");
-    tests.expect(!search.empty() && search.front()->name == "SN-A 001",
+    const auto search = searchFactoryTones("user 001");
+    tests.expect(!search.empty() && search.front()->name == "USER 001",
                  "factory catalog search is ASCII case-insensitive");
 
     // Invalid overlays are atomic and do not consume the one successful load.
     const auto invalidRange = applyFactoryToneCsvOverlay(
-        "msb,lsb,program,name,category\n128,64,0,User Patch,Local\n");
+        "msb,lsb,program,name,category\n128,0,0,User Patch,Local\n");
     tests.expect(invalidRange.status == ToneCsvOverlayStatus::invalidCsv
                      && invalidRange.errorLine == 2,
                  "CSV overlay rejects MIDI bytes above 127 with a line number");
     tests.expect(!factoryToneCsvOverlayApplied()
-                     && findFactoryTone({ 89, 64, 0 })->name == "SN-A 001",
+                     && findFactoryTone({ 87, 0, 0 })->name == "USER 001",
                  "invalid CSV leaves the generic catalog untouched");
 
     const auto malformedQuote = applyFactoryToneCsvOverlay(
-        "89,64,0,\"Unclosed name,Local\n");
+        "87,0,0,\"Unclosed name,Local\n");
     tests.expect(malformedQuote.status == ToneCsvOverlayStatus::invalidCsv,
                  "CSV overlay rejects an unterminated quoted field");
 
     const auto duplicateTuple = applyFactoryToneCsvOverlay(
-        "89,64,0,User Patch,Local\n89,64,0,Other Patch,Local\n");
+        "87,0,0,User Patch,Local\n87,0,0,Other Patch,Local\n");
     tests.expect(duplicateTuple.status == ToneCsvOverlayStatus::invalidCsv
                      && duplicateTuple.errorLine == 2,
                  "CSV overlay rejects duplicate MIDI tuples atomically");
@@ -297,8 +343,8 @@ void testFactoryToneCatalog(TestRunner& tests)
     const auto originalType = catalog.front().type;
     constexpr std::string_view validOverlayCsv =
         "msb,lsb,program,name,category\r\n"
-        "89,64,0,\"User, Patch\",\"Local \"\"Keys\"\"\"\r\n"
-        "95,64,0,\"Line one\nLine two\",Multiline\r\n"
+        "87,0,0,\"User, Patch\",\"Local \"\"Keys\"\"\"\r\n"
+        "87,64,0,\"Line one\nLine two\",Multiline\r\n"
         "1,2,3,Unmatched Patch,Local\r\n";
     std::array<ToneCsvOverlayResult, 8> concurrentResults;
     std::array<std::thread, 8> overlayThreads;
@@ -334,12 +380,12 @@ void testFactoryToneCatalog(TestRunner& tests)
                  "valid quoted CSV applies only matching rows and reports counts");
     tests.expect(factoryToneCsvOverlayApplied(), "successful CSV overlay is observable");
 
-    const auto* overlaidFirst = findFactoryTone({ 89, 64, 0 });
+    const auto* overlaidFirst = findFactoryTone({ 87, 0, 0 });
     tests.expect(overlaidFirst != nullptr
                      && overlaidFirst->name == "User, Patch"
                      && overlaidFirst->category == "Local \"Keys\"",
                  "CSV parser supports quoted commas and doubled quotes");
-    const auto* multiline = findFactoryTone({ 95, 64, 0 });
+    const auto* multiline = findFactoryTone({ 87, 64, 0 });
     tests.expect(multiline != nullptr && multiline->name == "Line one\nLine two",
                  "CSV parser supports newlines inside quoted display names");
     tests.expect(overlaidFirst != nullptr
@@ -347,13 +393,13 @@ void testFactoryToneCatalog(TestRunner& tests)
                      && overlaidFirst->group == originalGroup
                      && overlaidFirst->type == originalType,
                  "CSV overlay cannot mutate tuple, group, or type metadata");
-    tests.expect(catalog.front().name == "SN-A 001",
+    tests.expect(catalog.front().name == "USER 001",
                  "pre-overlay spans remain valid and immutable after publication");
 
     const auto alreadyApplied = applyFactoryToneCsvOverlay(
-        "89,64,1,Replacement,Local\n");
+        "87,0,1,Replacement,Local\n");
     tests.expect(alreadyApplied.status == ToneCsvOverlayStatus::alreadyApplied
-                     && findFactoryTone({ 89, 64, 1 })->name == "SN-A 002",
+                     && findFactoryTone({ 87, 0, 1 })->name == "USER 002",
                  "only one successful CSV overlay can be applied");
     const auto overlaySearch = searchFactoryTones("user, patch");
     tests.expect(overlaySearch.size() == 1 && overlaySearch.front() == overlaidFirst,
@@ -379,13 +425,13 @@ void testBase128AddressRollover(TestRunner& tests)
         [] { static_cast<void>(Address { 0x7F, 0x7F, 0x7F, 0x7F }.advancedBy(1)); },
         "Address detects arithmetic overflow");
     tests.expectThrows(
-        [] { static_cast<void>(addresses::studioSetPart(16)); },
-        "Part address rejects an out-of-range zero-based index");
+        [] { static_cast<void>(addresses::sceneZone(16)); },
+        "Zone address rejects an out-of-range zero-based index");
 }
 
 void testMidiChannelStatusRouting(TestRunner& tests)
 {
-    using namespace fa07::routing;
+    using namespace fantom0::routing;
 
     // Exercise every source channel, Channel Voice message family, and target
     // channel. Only the low nibble may change.
@@ -434,19 +480,19 @@ void testMidiChannelStatusRouting(TestRunner& tests)
     }
 }
 
-void testPartReceiveChannelResolution(TestRunner& tests)
+void testZoneReceiveChannelResolution(TestRunner& tests)
 {
-    using namespace fa07::routing;
+    using namespace fantom0::routing;
 
-    for (int part = 0; part < 16; ++part) {
-        const auto fallback = resolveReceiveChannel(part, 15 - part, false);
-        tests.expect(fallback.channelOneBased == part + 1,
-                     "each unverified FA Part falls back to its matching MIDI channel");
+    for (int zone = 0; zone < 16; ++zone) {
+        const auto fallback = resolveReceiveChannel(zone, 15 - zone, false);
+        tests.expect(fallback.channelOneBased == zone + 1,
+                     "each unverified FA Zone falls back to its matching MIDI channel");
         tests.expect(!fallback.verified,
-                     "fallback FA Part receive channel remains explicitly unverified");
+                     "fallback FA Zone receive channel remains explicitly unverified");
 
         for (int reportedChannel = 0; reportedChannel < 16; ++reportedChannel) {
-            const auto resolved = resolveReceiveChannel(part, reportedChannel, true);
+            const auto resolved = resolveReceiveChannel(zone, reportedChannel, true);
             tests.expect(resolved.channelOneBased == reportedChannel + 1,
                          "every verified FA receive channel resolves exactly");
             tests.expect(resolved.verified,
@@ -454,18 +500,18 @@ void testPartReceiveChannelResolution(TestRunner& tests)
         }
 
         for (const auto invalidChannel : { -1, 16, 127 }) {
-            const auto resolved = resolveReceiveChannel(part, invalidChannel, true);
-            tests.expect(resolved.channelOneBased == part + 1,
-                         "invalid hardware receive channel safely falls back by Part");
+            const auto resolved = resolveReceiveChannel(zone, invalidChannel, true);
+            tests.expect(resolved.channelOneBased == zone + 1,
+                         "invalid hardware receive channel safely falls back by Zone");
             tests.expect(!resolved.verified,
                          "invalid hardware receive channel is not reported as verified");
         }
     }
 
     tests.expect(resolveReceiveChannel(-1, 0, false).channelOneBased == 1,
-                 "negative Part index has a Channel 1 fallback");
+                 "negative Zone index has a Channel 1 fallback");
     tests.expect(resolveReceiveChannel(16, 0, false).channelOneBased == 16,
-                 "Part index above range has a Channel 16 fallback");
+                 "Zone index above range has a Channel 16 fallback");
 }
 
 void testIdentityMessages(TestRunner& tests)
@@ -480,37 +526,60 @@ void testIdentityMessages(TestRunner& tests)
     tests.expect(requestMessage != nullptr && requestMessage->deviceId == 0x7F,
                  "Identity Request device ID is decoded");
 
-    // FA-07, device ID 17 (0x10), firmware generation Ver.2.00 or later.
-    const Bytes fa07Identity {
+    // Roland does not publish the FANTOM-0 Identity Reply, so the parser keeps
+    // the family, member and version bytes verbatim and asserts nothing about
+    // them. Any Roland reply round-trips.
+    const Bytes rolandIdentity {
         0xF0, 0x7E, 0x10, 0x06, 0x02, 0x41,
-        0x77, 0x02, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00, 0xF7
+        0x5B, 0x02, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xF7
     };
-    tests.expect(buildIdentityReply(0x10, FaModel::Fa07, 0x01) == fa07Identity,
-                 "FA-07 Identity Reply is encoded");
+    tests.expect(
+        buildIdentityReply(0x10, { 0x5B, 0x02 }, { 0x00, 0x00 }, { 0x01, 0x00, 0x00, 0x00 })
+            == rolandIdentity,
+        "Roland Identity Reply is encoded");
 
-    const auto parsedReply = parse(fa07Identity);
-    tests.expect(static_cast<bool>(parsedReply), "FA-07 Identity Reply parses");
+    const auto parsedReply = parse(rolandIdentity);
+    tests.expect(static_cast<bool>(parsedReply), "Roland Identity Reply parses");
     const auto* reply = parsedReply.message
         ? std::get_if<IdentityReply>(&*parsedReply.message)
         : nullptr;
     tests.expect(reply != nullptr, "Identity Reply is classified correctly");
     if (reply != nullptr) {
         tests.expect(reply->deviceId == 0x10, "Identity Reply device ID is decoded");
-        tests.expect(reply->isFa07(), "Identity Reply identifies FA-07");
-        tests.expect(reply->firmwareRevisionCode == 0x01,
-                     "Identity Reply firmware revision code is decoded");
+        tests.expect(reply->familyCode == std::array<Byte, 2> { 0x5B, 0x02 },
+                     "Identity Reply family code is decoded verbatim");
+        tests.expect(reply->familyNumber == std::array<Byte, 2> { 0x00, 0x00 },
+                     "Identity Reply family number is decoded verbatim");
+        tests.expect(reply->softwareRevision == std::array<Byte, 4> { 0x01, 0x00, 0x00, 0x00 },
+                     "Identity Reply software revision is decoded verbatim");
     }
+
+    // An undocumented family must not be rejected: the editor confirms the
+    // instrument with a Temporary Scene read instead.
+    const Bytes unknownFamily {
+        0xF0, 0x7E, 0x11, 0x06, 0x02, 0x41,
+        0x7A, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0xF7
+    };
+    tests.expect(static_cast<bool>(parse(unknownFamily)),
+                 "Identity Reply with an undocumented family still parses");
+
+    const Bytes nonRoland {
+        0xF0, 0x7E, 0x10, 0x06, 0x02, 0x43,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF7
+    };
+    tests.expect(parse(nonRoland).error == ParseError::UnsupportedManufacturer,
+                 "Identity Reply from another manufacturer is rejected");
 }
 
 void testStrictParserFailures(TestRunner& tests)
 {
     const Bytes valid {
-        0xF0, 0x41, 0x10, 0x00, 0x00, 0x77, 0x12,
-        0x18, 0x00, 0x02, 0x01, 0x02, 0x63, 0xF7
+        0xF0, 0x41, 0x10, 0x00, 0x00, 0x00, 0x5B, 0x12,
+        0x02, 0x00, 0x03, 0x01, 0x02, 0x78, 0xF7
     };
 
     auto badChecksum = valid;
-    badChecksum[12] = 0x62;
+    badChecksum[13] = 0x77;
     tests.expect(parse(badChecksum).error == ParseError::InvalidChecksum,
                  "parser rejects a bad checksum");
 
@@ -525,7 +594,7 @@ void testStrictParserFailures(TestRunner& tests)
                  "parser rejects bad end framing");
 
     auto highBitData = valid;
-    highBitData[11] = 0x82;
+    highBitData[12] = 0x82;
     tests.expect(parse(highBitData).error == ParseError::HighBitSet,
                  "parser rejects a high-bit SysEx data byte");
 
@@ -534,18 +603,18 @@ void testStrictParserFailures(TestRunner& tests)
     tests.expect(parse(truncated).error == ParseError::Truncated,
                  "parser reports a truncated DT1 frame");
 
-    const Bytes truncatedIdentity { 0xF0, 0x7E, 0x10, 0x06, 0x02, 0x41, 0x77, 0xF7 };
+    const Bytes truncatedIdentity { 0xF0, 0x7E, 0x10, 0x06, 0x02, 0x41, 0x5B, 0xF7 };
     tests.expect(parse(truncatedIdentity).error == ParseError::Truncated,
                  "parser reports a truncated Identity Reply");
 
     auto wrongModel = valid;
-    wrongModel[5] = 0x76;
+    wrongModel[6] = 0x77;
     tests.expect(parse(wrongModel).error == ParseError::InvalidModelId,
                  "parser rejects a different Roland model ID");
 
     const Bytes zeroSizeRq1 {
-        0xF0, 0x41, 0x10, 0x00, 0x00, 0x77, 0x11,
-        0x18, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x48, 0xF7
+        0xF0, 0x41, 0x10, 0x00, 0x00, 0x00, 0x5B, 0x11,
+        0x02, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x6E, 0xF7
     };
     tests.expect(parse(zeroSizeRq1).error == ParseError::ZeroSize,
                  "parser rejects a zero-sized RQ1 request");
@@ -563,14 +632,14 @@ void testStrictParserFailures(TestRunner& tests)
 int main()
 {
     TestRunner tests;
-    testOfficialReverbRoom2Frame(tests);
-    testPart1Rq1Frame(tests);
-    testAttackReleaseAddressesAndFrames(tests);
+    testOfficialSceneLevelFrame(tests);
+    testZone1Rq1Frame(tests);
+    testEnvelopeOffsetAddressesAndFrames(tests);
     testToneSelectionAddressAndFrame(tests);
     testFactoryToneCatalog(tests);
     testBase128AddressRollover(tests);
     testMidiChannelStatusRouting(tests);
-    testPartReceiveChannelResolution(tests);
+    testZoneReceiveChannelResolution(tests);
     testIdentityMessages(tests);
     testStrictParserFailures(tests);
     return tests.finish();

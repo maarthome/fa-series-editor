@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 
+#include "Core/FantomAddresses.h"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
@@ -26,11 +28,18 @@ juce::String utf8(std::string_view textValue)
 
 void applyLocalToneNameOverlay()
 {
-    if (fa07::tones::factoryToneCsvOverlayApplied())
+    if (fantom0::tones::factoryToneCsvOverlayApplied())
         return;
 
-    const auto csvFile = juce::File::getSpecialLocation(juce::File::windowsLocalAppData)
-        .getChildFile("FA Series Editor")
+    // windowsLocalAppData exists only in the Windows JUCE build; the fallback
+    // keeps the protocol core and this editor compilable on other platforms.
+#if JUCE_WINDOWS
+    constexpr auto appDataLocation = juce::File::windowsLocalAppData;
+#else
+    constexpr auto appDataLocation = juce::File::userApplicationDataDirectory;
+#endif
+    const auto csvFile = juce::File::getSpecialLocation(appDataLocation)
+        .getChildFile("FANTOM-0 Editor")
         .getChildFile("tones.csv");
     if (!csvFile.existsAsFile())
         return;
@@ -40,35 +49,34 @@ void applyLocalToneNameOverlay()
         return;
 
     const auto csv = csvFile.loadFileAsString().toStdString();
-    static_cast<void>(fa07::tones::applyFactoryToneCsvOverlay(csv));
+    static_cast<void>(fantom0::tones::applyFactoryToneCsvOverlay(csv));
 }
 
-bool toneMatchesFilter(const fa07::tones::ToneEntry& entry, int filterId)
+bool toneMatchesFilter(const fantom0::tones::ToneEntry& entry, int filterId)
 {
-    using fa07::tones::ToneGroup;
-    using fa07::tones::ToneType;
+    using fantom0::tones::ToneGroup;
+    using fantom0::tones::ToneType;
     switch (filterId) {
-    case 2: return entry.group == ToneGroup::superNatural && entry.type == ToneType::acousticTone;
-    case 3: return entry.group == ToneGroup::superNatural && entry.type == ToneType::synthTone;
-    case 4: return entry.group == ToneGroup::superNatural && entry.type == ToneType::drumKit;
-    case 5: return entry.group == ToneGroup::pcm && entry.type == ToneType::synthTone;
-    case 6: return entry.group == ToneGroup::pcm && entry.type == ToneType::drumKit;
-    case 7: return entry.group == ToneGroup::gm2 && entry.type == ToneType::tone;
-    case 8: return entry.group == ToneGroup::gm2 && entry.type == ToneType::drumKit;
+    case 2: return entry.group == ToneGroup::user;
+    case 3: return entry.group == ToneGroup::zenCore;
+    case 4: return entry.group == ToneGroup::snAcoustic;
+    case 5: return entry.group == ToneGroup::toneWheel;
+    case 6: return entry.group == ToneGroup::modelExpansion;
     default: return true;
     }
 }
 
-juce::String toneKind(const fa07::tones::ToneEntry& entry)
+juce::String toneKind(const fantom0::tones::ToneEntry& entry)
 {
-    using fa07::tones::ToneGroup;
-    using fa07::tones::ToneType;
-    if (entry.group == ToneGroup::superNatural)
-        return entry.type == ToneType::acousticTone ? "SN-A"
-            : (entry.type == ToneType::drumKit ? "SN-D" : "SN-S");
-    if (entry.group == ToneGroup::pcm)
-        return entry.type == ToneType::drumKit ? "PCM-D" : "PCM-S";
-    return entry.type == ToneType::drumKit ? "GM2-D" : "GM2";
+    using fantom0::tones::ToneGroup;
+    switch (entry.group) {
+    case ToneGroup::user: return "USER";
+    case ToneGroup::zenCore: return "ZEN";
+    case ToneGroup::snAcoustic: return "SN-A";
+    case ToneGroup::toneWheel: return "VTW";
+    case ToneGroup::modelExpansion: return "MDL";
+    }
+    return "?";
 }
 
 void drawPanel(juce::Graphics& graphics, juce::Rectangle<int> bounds, const juce::String& title)
@@ -85,7 +93,7 @@ void drawPanel(juce::Graphics& graphics, juce::Rectangle<int> bounds, const juce
 
 } // namespace
 
-FA07EditorAudioProcessorEditor::FA07EditorAudioProcessorEditor(FA07EditorAudioProcessor& processorIn)
+Fantom0EditorAudioProcessorEditor::Fantom0EditorAudioProcessorEditor(Fantom0EditorAudioProcessor& processorIn)
     : AudioProcessorEditor(&processorIn), processor(processorIn)
 {
     applyLocalToneNameOverlay();
@@ -105,29 +113,29 @@ FA07EditorAudioProcessorEditor::FA07EditorAudioProcessorEditor(FA07EditorAudioPr
     lookAndFeel.setColour(juce::ToggleButton::textColourId, juce::Colour(text));
     setLookAndFeel(&lookAndFeel);
 
-    titleLabel.setText("FA SERIES EDITOR", juce::dontSendNotification);
+    titleLabel.setText("FANTOM-0 EDITOR", juce::dontSendNotification);
     titleLabel.setColour(juce::Label::textColourId, juce::Colour(text));
     titleLabel.setFont(juce::FontOptions(25.0f, juce::Font::bold));
     addAndMakeVisible(titleLabel);
 
-    subtitleLabel.setText("Unofficial Roland FA-06 / FA-07 / FA-08  |  16-Part editor",
+    subtitleLabel.setText("Unofficial Roland FANTOM-06 / 07 / 08  |  16-Zone editor",
                           juce::dontSendNotification);
     subtitleLabel.setColour(juce::Label::textColourId, juce::Colour(mutedText));
     subtitleLabel.setFont(juce::FontOptions(13.0f));
     addAndMakeVisible(subtitleLabel);
 
     for (auto* label : { &statusLabel, &deviceLabel, &snapshotLabel, &errorLabel,
-                         &inputLabel, &outputLabel, &partLabel, &reverbTypeLabel,
+                         &inputLabel, &outputLabel, &zoneLabel, &reverbTypeLabel,
                          &currentToneLabel }) {
         label->setColour(juce::Label::textColourId, juce::Colour(text));
         addAndMakeVisible(*label);
     }
     inputLabel.setText("MIDI Input", juce::dontSendNotification);
     outputLabel.setText("MIDI Output", juce::dontSendNotification);
-    partLabel.setText("THIS TRACK -> FA PART 1  |  MIDI CH 1 (fallback)",
+    zoneLabel.setText("THIS TRACK -> ZONE 1  |  MIDI CH 1 (fallback)",
                       juce::dontSendNotification);
-    partLabel.setColour(juce::Label::textColourId, juce::Colour(primary));
-    partLabel.setFont(juce::FontOptions(14.0f, juce::Font::bold));
+    zoneLabel.setColour(juce::Label::textColourId, juce::Colour(primary));
+    zoneLabel.setFont(juce::FontOptions(14.0f, juce::Font::bold));
     reverbTypeLabel.setText("Algorithm", juce::dontSendNotification);
     errorLabel.setColour(juce::Label::textColourId, juce::Colour(danger));
     errorLabel.setMinimumHorizontalScale(0.7f);
@@ -149,23 +157,21 @@ FA07EditorAudioProcessorEditor::FA07EditorAudioProcessorEditor(FA07EditorAudioPr
                              static_cast<juce::Component*>(&toneLoadButton) })
         addAndMakeVisible(*component);
 
-    for (int part = 0; part < static_cast<int>(partButtons.size()); ++part) {
-        auto& button = partButtons[static_cast<std::size_t>(part)];
-        button.setButtonText(juce::String(part + 1));
-        button.setTooltip("Route MIDI from this plug-in instance to FA Part "
-                          + juce::String(part + 1));
-        button.onClick = [this, part] { selectTrackPart(part); };
+    for (int zone = 0; zone < static_cast<int>(zoneButtons.size()); ++zone) {
+        auto& button = zoneButtons[static_cast<std::size_t>(zone)];
+        button.setButtonText(juce::String(zone + 1));
+        button.setTooltip("Route MIDI from this plug-in instance to FANTOM Zone "
+                          + juce::String(zone + 1));
+        button.onClick = [this, zone] { selectTrackPart(zone); };
         addAndMakeVisible(button);
     }
 
     toneGroupCombo.addItem("All tones", 1);
-    toneGroupCombo.addItem("SN Acoustic", 2);
-    toneGroupCombo.addItem("SN Synth", 3);
-    toneGroupCombo.addItem("SN Drum", 4);
-    toneGroupCombo.addItem("PCM Synth", 5);
-    toneGroupCombo.addItem("PCM Drum", 6);
-    toneGroupCombo.addItem("GM2 Tones", 7);
-    toneGroupCombo.addItem("GM2 Drums", 8);
+    toneGroupCombo.addItem("User", 2);
+    toneGroupCombo.addItem("ZEN-Core preset", 3);
+    toneGroupCombo.addItem("SN Acoustic", 4);
+    toneGroupCombo.addItem("Virtual ToneWheel", 5);
+    toneGroupCombo.addItem("Model Expansion", 6);
     toneGroupCombo.setSelectedId(1, juce::dontSendNotification);
     toneSearchEditor.setMultiLine(false);
     toneSearchEditor.setReturnKeyStartsNewLine(false);
@@ -179,13 +185,13 @@ FA07EditorAudioProcessorEditor::FA07EditorAudioProcessorEditor(FA07EditorAudioPr
     tonePositionLabel.setJustificationType(juce::Justification::centred);
     toneResultCombo.setTextWhenNothingSelected("No matching tone");
     toneLoadButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff235f50));
-    toneLoadButton.setTooltip("Explicitly writes the selected tone to this Part and verifies it by read-back.");
+    toneLoadButton.setTooltip("Explicitly writes the selected tone to this Zone and verifies it by read-back.");
     tonePreviousButton.setButtonText(utf8("\xE2\x86\x90"));
     toneNextButton.setButtonText(utf8("\xE2\x86\x92"));
     tonePreviousButton.setTooltip("Load the previous tone from the filtered list");
     toneNextButton.setTooltip("Load the next tone from the filtered list");
 
-    for (int typeIndex = 0; typeIndex <= 6; ++typeIndex)
+    for (int typeIndex = 0; typeIndex < fantom0::addresses::kReverbTypeCount; ++typeIndex)
         reverbTypeCombo.addItem("Type " + juce::String(typeIndex), typeIndex + 1);
 
     configureSlider(levelSlider, levelLabel, "Level");
@@ -193,8 +199,10 @@ FA07EditorAudioProcessorEditor::FA07EditorAudioProcessorEditor(FA07EditorAudioPr
     configureSlider(cutoffSlider, cutoffLabel, "Cutoff");
     configureSlider(resonanceSlider, resonanceLabel, "Resonance");
     configureSlider(attackSlider, attackLabel, "Attack");
+    configureSlider(decaySlider, decayLabel, "Decay");
     configureSlider(releaseSlider, releaseLabel, "Release");
     configureSlider(reverbSendSlider, reverbSendLabel, "Reverb Send");
+    configureSlider(chorusSendSlider, chorusSendLabel, "Chorus Send");
 
     logEditor.setMultiLine(true);
     logEditor.setReadOnly(true);
@@ -210,8 +218,8 @@ FA07EditorAudioProcessorEditor::FA07EditorAudioProcessorEditor(FA07EditorAudioPr
     liveWriteButton.setColour(juce::ToggleButton::textColourId, juce::Colour(warning));
     liveWriteButton.setTooltip("When enabled, later knob and DAW automation changes are sent immediately. "
                                "It is reset to OFF whenever a project state is loaded.");
-    pullButton.setTooltip("Read the selected Part and Studio Reverb from the FA temporary buffer.");
-    pushButton.setTooltip("Write the valid project snapshot to the FA temporary buffer and verify by read-back.");
+    pullButton.setTooltip("Read the selected Zone and Scene Reverb from the FANTOM temporary Scene.");
+    pushButton.setTooltip("Write the valid project snapshot to the FANTOM temporary Scene and verify by read-back.");
 
     refreshButton.onClick = [this] {
         processor.refreshMidiDevices();
@@ -224,7 +232,7 @@ FA07EditorAudioProcessorEditor::FA07EditorAudioProcessorEditor(FA07EditorAudioPr
             processor.connectMidi(selectedInputIdentifier(), selectedOutputIdentifier());
     };
     identifyButton.onClick = [this] { processor.requestIdentity(); };
-    pullButton.onClick = [this] { processor.pullSelectedPartFromFA(); };
+    pullButton.onClick = [this] { processor.pullSelectedZoneFromDevice(); };
     pushButton.onClick = [this] { showPushConfirmation(); };
     panicButton.onClick = [this] { processor.panic(); };
     toneGroupCombo.onChange = [this] { rebuildToneResults(false); };
@@ -241,29 +249,29 @@ FA07EditorAudioProcessorEditor::FA07EditorAudioProcessorEditor(FA07EditorAudioPr
     toneNextButton.onClick = [this] { stepTone(1); };
 
     reverbSwitchAttachment = std::make_unique<ButtonAttachment>(
-        processor.parameters(), FA07EditorAudioProcessor::reverbSwitchParameterId(), reverbSwitch);
+        processor.parameters(), Fantom0EditorAudioProcessor::reverbSwitchParameterId(), reverbSwitch);
     reverbTypeAttachment = std::make_unique<ComboAttachment>(
-        processor.parameters(), FA07EditorAudioProcessor::reverbTypeParameterId(), reverbTypeCombo);
+        processor.parameters(), Fantom0EditorAudioProcessor::reverbTypeParameterId(), reverbTypeCombo);
     liveWriteAttachment = std::make_unique<ButtonAttachment>(
-        processor.parameters(), FA07EditorAudioProcessor::liveWriteParameterId(), liveWriteButton);
-    rebuildPartAttachments();
+        processor.parameters(), Fantom0EditorAudioProcessor::liveWriteParameterId(), liveWriteButton);
+    rebuildZoneAttachments();
     rebuildToneResults(true);
 
     processor.addListener(this);
     refreshPortLists();
     refreshStatus();
-    fa07LogChanged();
+    fantomLogChanged();
     startTimerHz(4);
 }
 
-FA07EditorAudioProcessorEditor::~FA07EditorAudioProcessorEditor()
+Fantom0EditorAudioProcessorEditor::~Fantom0EditorAudioProcessorEditor()
 {
     stopTimer();
     processor.removeListener(this);
     setLookAndFeel(nullptr);
 }
 
-void FA07EditorAudioProcessorEditor::configureSlider(juce::Slider& slider,
+void Fantom0EditorAudioProcessorEditor::configureSlider(juce::Slider& slider,
                                                       juce::Label& label,
                                                       const juce::String& labelText)
 {
@@ -278,7 +286,7 @@ void FA07EditorAudioProcessorEditor::configureSlider(juce::Slider& slider,
     addAndMakeVisible(label);
 }
 
-void FA07EditorAudioProcessorEditor::paint(juce::Graphics& graphics)
+void Fantom0EditorAudioProcessorEditor::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(juce::Colour(background));
     graphics.setGradientFill(juce::ColourGradient(
@@ -287,13 +295,13 @@ void FA07EditorAudioProcessorEditor::paint(juce::Graphics& graphics)
     graphics.fillRect(getLocalBounds());
 
     drawPanel(graphics, connectionPanel, "Hardware connection - opening ports sends no data");
-    drawPanel(graphics, partPanel, "Track MIDI routing - choose one FA Part for this plug-in instance");
+    drawPanel(graphics, zonePanel, "Track MIDI routing - choose one FANTOM Zone for this plug-in instance");
     drawPanel(graphics, tonePanel, "Tone browser - numeric catalog + optional local labels");
-    drawPanel(graphics, editorPanel, "Temporary Studio Set - large controls for the selected part");
+    drawPanel(graphics, editorPanel, "Temporary Scene - large controls for the selected zone");
     drawPanel(graphics, logPanel, "Diagnostic log");
 }
 
-void FA07EditorAudioProcessorEditor::resized()
+void Fantom0EditorAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced(16);
     auto header = area.removeFromTop(50);
@@ -322,16 +330,16 @@ void FA07EditorAudioProcessorEditor::resized()
     errorLabel.setBounds(row);
 
     area.removeFromTop(8);
-    partPanel = area.removeFromTop(124);
-    auto partArea = partPanel.reduced(12);
-    partArea.removeFromTop(25);
-    partLabel.setBounds(partArea.removeFromTop(22));
-    partArea.removeFromTop(3);
+    zonePanel = area.removeFromTop(124);
+    auto zoneArea = zonePanel.reduced(12);
+    zoneArea.removeFromTop(25);
+    zoneLabel.setBounds(zoneArea.removeFromTop(22));
+    zoneArea.removeFromTop(3);
     const auto buttonGap = 4;
-    auto firstPartRow = partArea.removeFromTop(23);
-    partArea.removeFromTop(buttonGap);
-    auto secondPartRow = partArea.removeFromTop(23);
-    auto placePartRow = [buttonGap](juce::Rectangle<int> bounds,
+    auto firstZoneRow = zoneArea.removeFromTop(23);
+    zoneArea.removeFromTop(buttonGap);
+    auto secondZoneRow = zoneArea.removeFromTop(23);
+    auto placeZoneRow = [buttonGap](juce::Rectangle<int> bounds,
                                     std::array<juce::TextButton, 16>& buttons,
                                     int firstIndex) {
         const auto totalGaps = buttonGap * 7;
@@ -344,8 +352,8 @@ void FA07EditorAudioProcessorEditor::resized()
                 bounds.removeFromLeft(buttonGap);
         }
     };
-    placePartRow(firstPartRow, partButtons, 0);
-    placePartRow(secondPartRow, partButtons, 8);
+    placeZoneRow(firstZoneRow, zoneButtons, 0);
+    placeZoneRow(secondZoneRow, zoneButtons, 8);
 
     area.removeFromTop(8);
     auto actionRow = area.removeFromTop(44);
@@ -400,13 +408,15 @@ void FA07EditorAudioProcessorEditor::resized()
         const auto diameter = juce::jmin(column.getWidth(), column.getHeight());
         slider.setBounds(column.withSizeKeepingCentre(diameter, column.getHeight()).reduced(4, 0));
     };
-    placeSlider(knobRow, 7, levelSlider, levelLabel);
-    placeSlider(knobRow, 6, panSlider, panLabel);
-    placeSlider(knobRow, 5, cutoffSlider, cutoffLabel);
-    placeSlider(knobRow, 4, resonanceSlider, resonanceLabel);
-    placeSlider(knobRow, 3, attackSlider, attackLabel);
-    placeSlider(knobRow, 2, releaseSlider, releaseLabel);
-    placeSlider(knobRow, 1, reverbSendSlider, reverbSendLabel);
+    placeSlider(knobRow, 9, levelSlider, levelLabel);
+    placeSlider(knobRow, 8, panSlider, panLabel);
+    placeSlider(knobRow, 7, cutoffSlider, cutoffLabel);
+    placeSlider(knobRow, 6, resonanceSlider, resonanceLabel);
+    placeSlider(knobRow, 5, attackSlider, attackLabel);
+    placeSlider(knobRow, 4, decaySlider, decayLabel);
+    placeSlider(knobRow, 3, releaseSlider, releaseLabel);
+    placeSlider(knobRow, 2, reverbSendSlider, reverbSendLabel);
+    placeSlider(knobRow, 1, chorusSendSlider, chorusSendLabel);
 
     area.removeFromTop(8);
     logPanel = area;
@@ -415,7 +425,7 @@ void FA07EditorAudioProcessorEditor::resized()
     logEditor.setBounds(logBounds);
 }
 
-void FA07EditorAudioProcessorEditor::refreshPortLists()
+void Fantom0EditorAudioProcessorEditor::refreshPortLists()
 {
     const auto oldInput = selectedInputIdentifier().isNotEmpty()
         ? selectedInputIdentifier() : processor.desiredInputIdentifier();
@@ -432,7 +442,7 @@ void FA07EditorAudioProcessorEditor::refreshPortLists()
         const auto itemId = static_cast<int>(index) + 1;
         inputCombo.addItem(inputDevices[index].name, itemId);
         if (inputDevices[index].identifier == oldInput
-            || (oldInput.isEmpty() && inputDevices[index].name.containsIgnoreCase("FA")
+            || (oldInput.isEmpty() && inputDevices[index].name.containsIgnoreCase("FANTOM")
                 && !inputDevices[index].name.containsIgnoreCase("CTRL")))
             selectedInputId = itemId;
     }
@@ -442,7 +452,7 @@ void FA07EditorAudioProcessorEditor::refreshPortLists()
         const auto itemId = static_cast<int>(index) + 1;
         outputCombo.addItem(outputDevices[index].name, itemId);
         if (outputDevices[index].identifier == oldOutput
-            || (oldOutput.isEmpty() && outputDevices[index].name.containsIgnoreCase("FA")
+            || (oldOutput.isEmpty() && outputDevices[index].name.containsIgnoreCase("FANTOM")
                 && !outputDevices[index].name.containsIgnoreCase("CTRL")))
             selectedOutputId = itemId;
     }
@@ -455,11 +465,11 @@ void FA07EditorAudioProcessorEditor::refreshPortLists()
     outputCombo.setSelectedId(selectedOutputId, juce::dontSendNotification);
 }
 
-void FA07EditorAudioProcessorEditor::refreshStatus()
+void Fantom0EditorAudioProcessorEditor::refreshStatus()
 {
     const auto status = processor.uiStatus();
-    const auto snapshotBecameValid = status.selectedPartValid && !lastSelectedPartValid;
-    lastSelectedPartValid = status.selectedPartValid;
+    const auto snapshotBecameValid = status.selectedZoneValid && !lastSelectedZoneValid;
+    lastSelectedZoneValid = status.selectedZoneValid;
     if (snapshotBecameValid)
         rebuildToneResults(true);
 
@@ -475,82 +485,83 @@ void FA07EditorAudioProcessorEditor::refreshStatus()
     snapshotLabel.setText(status.snapshotText + (status.liveWriteEnabled ? "  |  LIVE WRITE ON" : ""),
                           juce::dontSendNotification);
     snapshotLabel.setColour(juce::Label::textColourId,
-                            juce::Colour(status.selectedPartValid ? primary : mutedText));
+                            juce::Colour(status.selectedZoneValid ? primary : mutedText));
     errorLabel.setText(status.lastError, juce::dontSendNotification);
 
     connectButton.setButtonText(status.connected ? "Disconnect" : "Connect");
     const auto operationInProgress = status.identifying || status.pulling || status.pushInProgress;
     identifyButton.setEnabled(status.connected && !operationInProgress);
     pullButton.setEnabled(status.identified && !operationInProgress);
-    pushButton.setEnabled(status.identified && status.selectedPartValid
+    pushButton.setEnabled(status.identified && status.selectedZoneValid
                           && status.snapshotMatchesDevice && !operationInProgress);
     inputCombo.setEnabled(!status.connected);
     outputCombo.setEnabled(!status.connected);
-    liveWriteButton.setEnabled(status.identified && status.selectedPartValid
+    liveWriteButton.setEnabled(status.identified && status.selectedZoneValid
                                && status.snapshotMatchesDevice && !operationInProgress);
-    const auto canEditPart = status.identified && status.selectedPartValid
+    const auto canEditPart = status.identified && status.selectedZoneValid
         && status.snapshotMatchesDevice && !operationInProgress;
-    const std::array<juce::Component*, 8> partControls {
+    const std::array<juce::Component*, 10> zoneControls {
         &levelSlider, &panSlider, &cutoffSlider, &resonanceSlider,
-        &attackSlider, &releaseSlider, &reverbSendSlider, &muteButton
+        &attackSlider, &decaySlider, &releaseSlider, &reverbSendSlider,
+        &chorusSendSlider, &muteButton
     };
-    for (auto* control : partControls)
+    for (auto* control : zoneControls)
         control->setEnabled(canEditPart);
     reverbSwitch.setEnabled(status.identified && status.reverbValid
                             && status.snapshotMatchesDevice && !operationInProgress);
     reverbTypeCombo.setEnabled(reverbSwitch.isEnabled());
-    refreshPartButtons();
+    refreshZoneButtons();
     refreshCurrentToneLabel();
     refreshToneNavigation();
 
-    if (attachedPart != processor.selectedPartIndex()) {
-        rebuildPartAttachments();
+    if (attachedPart != processor.selectedZoneIndex()) {
+        rebuildZoneAttachments();
         rebuildToneResults(true);
     }
 }
 
-void FA07EditorAudioProcessorEditor::selectTrackPart(int partIndex)
+void Fantom0EditorAudioProcessorEditor::selectTrackPart(int zoneIndex)
 {
     const auto statusBefore = processor.uiStatus();
     if (statusBefore.identifying || statusBefore.pulling || statusBefore.pushInProgress)
         return;
 
-    processor.setSelectedPartIndex(partIndex);
-    if (processor.selectedPartIndex() != juce::jlimit(0, 15, partIndex))
+    processor.setSelectedZoneIndex(zoneIndex);
+    if (processor.selectedZoneIndex() != juce::jlimit(0, 15, zoneIndex))
         return;
-    rebuildPartAttachments();
+    rebuildZoneAttachments();
     rebuildToneResults(true);
     refreshStatus();
 
     const auto status = processor.uiStatus();
-    if (status.identified && (!status.selectedPartValid || !status.receiveChannelVerified))
-        processor.pullSelectedPartFromFA();
+    if (status.identified && (!status.selectedZoneValid || !status.receiveChannelVerified))
+        processor.pullSelectedZoneFromDevice();
 }
 
-void FA07EditorAudioProcessorEditor::refreshPartButtons()
+void Fantom0EditorAudioProcessorEditor::refreshZoneButtons()
 {
     const auto status = processor.uiStatus();
-    const auto selectedPart = juce::jlimit(0, 15, status.selectedPartIndex);
+    const auto selectedPart = juce::jlimit(0, 15, status.selectedZoneIndex);
     const auto operationInProgress = status.identifying || status.pulling || status.pushInProgress;
 
     const auto arrow = utf8("  \xE2\x86\x92  ");
-    auto routeText = "THIS ABLETON TRACK" + arrow + "FA PART "
+    auto routeText = "THIS DAW TRACK" + arrow + "ZONE "
         + juce::String(selectedPart + 1) + arrow + "MIDI CH "
-        + juce::String(status.selectedPartReceiveChannel);
-    routeText += status.receiveChannelVerified ? "  (verified from FA)" : "  (fallback; Pull verifies it)";
-    if (status.receiveChannelVerified && !status.selectedPartSwitchOn)
+        + juce::String(status.selectedZoneReceiveChannel);
+    routeText += status.receiveChannelVerified ? "  (verified from FANTOM)" : "  (fallback; Pull verifies it)";
+    if (status.receiveChannelVerified && !status.selectedZoneSwitchOn)
         routeText += "  |  WARNING: PART SWITCH IS OFF";
-    partLabel.setText(routeText, juce::dontSendNotification);
-    partLabel.setColour(juce::Label::textColourId,
-                        juce::Colour(status.receiveChannelVerified && !status.selectedPartSwitchOn
+    zoneLabel.setText(routeText, juce::dontSendNotification);
+    zoneLabel.setColour(juce::Label::textColourId,
+                        juce::Colour(status.receiveChannelVerified && !status.selectedZoneSwitchOn
                                          ? danger : primary));
 
-    for (int part = 0; part < static_cast<int>(partButtons.size()); ++part) {
-        auto& button = partButtons[static_cast<std::size_t>(part)];
-        const auto selected = part == selectedPart;
-        const auto valid = (status.validPartsMask
-                            & (std::uint16_t { 1 } << part)) != 0;
-        button.setButtonText("PART " + juce::String(part + 1).paddedLeft('0', 2));
+    for (int zone = 0; zone < static_cast<int>(zoneButtons.size()); ++zone) {
+        auto& button = zoneButtons[static_cast<std::size_t>(zone)];
+        const auto selected = zone == selectedPart;
+        const auto valid = (status.validZonesMask
+                            & (std::uint16_t { 1 } << zone)) != 0;
+        button.setButtonText("PART " + juce::String(zone + 1).paddedLeft('0', 2));
         button.setColour(juce::TextButton::buttonColourId,
                          juce::Colour(selected ? primary : (valid ? 0xff235f50 : panelBorder)));
         button.setColour(juce::TextButton::textColourOffId,
@@ -559,7 +570,7 @@ void FA07EditorAudioProcessorEditor::refreshPartButtons()
     }
 }
 
-void FA07EditorAudioProcessorEditor::rebuildPartAttachments()
+void Fantom0EditorAudioProcessorEditor::rebuildZoneAttachments()
 {
     levelAttachment.reset();
     panAttachment.reset();
@@ -570,35 +581,39 @@ void FA07EditorAudioProcessorEditor::rebuildPartAttachments()
     reverbSendAttachment.reset();
     muteAttachment.reset();
 
-    const auto part = processor.selectedPartIndex();
-    attachedPart = part;
+    const auto zone = processor.selectedZoneIndex();
+    attachedPart = zone;
     auto& state = processor.parameters();
     levelAttachment = std::make_unique<SliderAttachment>(
-        state, FA07EditorAudioProcessor::partParameterId(part, FA07EditorAudioProcessor::PartParameter::level), levelSlider);
+        state, Fantom0EditorAudioProcessor::zoneParameterId(zone, Fantom0EditorAudioProcessor::ZoneParameter::level), levelSlider);
     panAttachment = std::make_unique<SliderAttachment>(
-        state, FA07EditorAudioProcessor::partParameterId(part, FA07EditorAudioProcessor::PartParameter::pan), panSlider);
+        state, Fantom0EditorAudioProcessor::zoneParameterId(zone, Fantom0EditorAudioProcessor::ZoneParameter::pan), panSlider);
     cutoffAttachment = std::make_unique<SliderAttachment>(
-        state, FA07EditorAudioProcessor::partParameterId(part, FA07EditorAudioProcessor::PartParameter::cutoff), cutoffSlider);
+        state, Fantom0EditorAudioProcessor::zoneParameterId(zone, Fantom0EditorAudioProcessor::ZoneParameter::cutoff), cutoffSlider);
     resonanceAttachment = std::make_unique<SliderAttachment>(
-        state, FA07EditorAudioProcessor::partParameterId(part, FA07EditorAudioProcessor::PartParameter::resonance), resonanceSlider);
+        state, Fantom0EditorAudioProcessor::zoneParameterId(zone, Fantom0EditorAudioProcessor::ZoneParameter::resonance), resonanceSlider);
     attackAttachment = std::make_unique<SliderAttachment>(
-        state, FA07EditorAudioProcessor::partParameterId(part, FA07EditorAudioProcessor::PartParameter::attack), attackSlider);
+        state, Fantom0EditorAudioProcessor::zoneParameterId(zone, Fantom0EditorAudioProcessor::ZoneParameter::attack), attackSlider);
+    decayAttachment = std::make_unique<SliderAttachment>(
+        state, Fantom0EditorAudioProcessor::zoneParameterId(zone, Fantom0EditorAudioProcessor::ZoneParameter::decay), decaySlider);
     releaseAttachment = std::make_unique<SliderAttachment>(
-        state, FA07EditorAudioProcessor::partParameterId(part, FA07EditorAudioProcessor::PartParameter::release), releaseSlider);
+        state, Fantom0EditorAudioProcessor::zoneParameterId(zone, Fantom0EditorAudioProcessor::ZoneParameter::release), releaseSlider);
     reverbSendAttachment = std::make_unique<SliderAttachment>(
-        state, FA07EditorAudioProcessor::partParameterId(part, FA07EditorAudioProcessor::PartParameter::reverbSend), reverbSendSlider);
+        state, Fantom0EditorAudioProcessor::zoneParameterId(zone, Fantom0EditorAudioProcessor::ZoneParameter::reverbSend), reverbSendSlider);
+    chorusSendAttachment = std::make_unique<SliderAttachment>(
+        state, Fantom0EditorAudioProcessor::zoneParameterId(zone, Fantom0EditorAudioProcessor::ZoneParameter::chorusSend), chorusSendSlider);
     muteAttachment = std::make_unique<ButtonAttachment>(
-        state, FA07EditorAudioProcessor::partParameterId(part, FA07EditorAudioProcessor::PartParameter::mute), muteButton);
+        state, Fantom0EditorAudioProcessor::zoneParameterId(zone, Fantom0EditorAudioProcessor::ZoneParameter::mute), muteButton);
 }
 
-const fa07::tones::ToneEntry* FA07EditorAudioProcessorEditor::selectedToneEntry() const
+const fantom0::tones::ToneEntry* Fantom0EditorAudioProcessorEditor::selectedToneEntry() const
 {
     const auto index = toneResultCombo.getSelectedId() - 1;
     return juce::isPositiveAndBelow(index, static_cast<int>(toneResultEntries.size()))
         ? toneResultEntries[static_cast<std::size_t>(index)] : nullptr;
 }
 
-void FA07EditorAudioProcessorEditor::applyTone(const fa07::tones::ToneEntry& tone)
+void Fantom0EditorAudioProcessorEditor::applyTone(const fantom0::tones::ToneEntry& tone)
 {
     processor.selectToneForSelectedPart(
         tone.midi.bankMsb, tone.midi.bankLsb, tone.midi.program);
@@ -606,7 +621,7 @@ void FA07EditorAudioProcessorEditor::applyTone(const fa07::tones::ToneEntry& ton
     refreshToneNavigation();
 }
 
-void FA07EditorAudioProcessorEditor::stepTone(int direction)
+void Fantom0EditorAudioProcessorEditor::stepTone(int direction)
 {
     if (toneResultEntries.empty() || direction == 0)
         return;
@@ -627,13 +642,13 @@ void FA07EditorAudioProcessorEditor::stepTone(int direction)
         applyTone(*tone);
 }
 
-void FA07EditorAudioProcessorEditor::refreshToneNavigation()
+void Fantom0EditorAudioProcessorEditor::refreshToneNavigation()
 {
     const auto count = static_cast<int>(toneResultEntries.size());
     const auto selectedId = toneResultCombo.getSelectedId();
     const auto status = processor.uiStatus();
     const auto operationInProgress = status.identifying || status.pulling || status.pushInProgress;
-    const auto canLoad = status.identified && status.selectedPartValid
+    const auto canLoad = status.identified && status.selectedZoneValid
         && status.snapshotMatchesDevice && !operationInProgress && count > 0;
 
     if (selectedId > 0 && selectedId <= count)
@@ -648,16 +663,16 @@ void FA07EditorAudioProcessorEditor::refreshToneNavigation()
     toneLoadButton.setEnabled(canLoad && selectedToneEntry() != nullptr);
 }
 
-void FA07EditorAudioProcessorEditor::rebuildToneResults(bool selectCurrentTone)
+void Fantom0EditorAudioProcessorEditor::rebuildToneResults(bool selectCurrentTone)
 {
     const auto* previous = selectedToneEntry();
-    const auto current = processor.selectedPartTone();
-    const auto* currentEntry = fa07::tones::findFactoryTone({
+    const auto current = processor.selectedZoneTone();
+    const auto* currentEntry = fantom0::tones::findFactoryTone({
         static_cast<std::uint8_t>(current.msb),
         static_cast<std::uint8_t>(current.lsb),
         static_cast<std::uint8_t>(current.program)
     });
-    std::optional<fa07::tones::ToneTuple> preferredTuple;
+    std::optional<fantom0::tones::ToneTuple> preferredTuple;
     if (const auto* preferred = selectCurrentTone ? currentEntry : previous)
         preferredTuple = preferred->midi;
     const auto query = toneSearchEditor.getText().trim();
@@ -666,7 +681,7 @@ void FA07EditorAudioProcessorEditor::rebuildToneResults(bool selectCurrentTone)
     toneResultCombo.clear(juce::dontSendNotification);
     toneResultEntries.clear();
     int preferredId = 0;
-    for (const auto& entry : fa07::tones::factoryToneCatalog()) {
+    for (const auto& entry : fantom0::tones::factoryToneCatalog()) {
         if (!toneMatchesFilter(entry, filter))
             continue;
         const auto name = utf8(entry.name);
@@ -690,90 +705,90 @@ void FA07EditorAudioProcessorEditor::rebuildToneResults(bool selectCurrentTone)
     refreshToneNavigation();
 }
 
-void FA07EditorAudioProcessorEditor::refreshCurrentToneLabel()
+void Fantom0EditorAudioProcessorEditor::refreshCurrentToneLabel()
 {
     const auto status = processor.uiStatus();
     if (status.pushInProgress) {
-        currentToneLabel.setText("Part " + juce::String(processor.selectedPartIndex() + 1)
+        currentToneLabel.setText("Zone " + juce::String(processor.selectedZoneIndex() + 1)
                                      + ": writing change and verifying read-back...",
                                  juce::dontSendNotification);
         currentToneLabel.setColour(juce::Label::textColourId, juce::Colour(warning));
         return;
     }
-    if (!status.selectedPartValid) {
-        currentToneLabel.setText("Current tone: Pull from FA to read Part "
-                                     + juce::String(processor.selectedPartIndex() + 1),
+    if (!status.selectedZoneValid) {
+        currentToneLabel.setText("Current tone: Pull from FANTOM to read Zone "
+                                     + juce::String(processor.selectedZoneIndex() + 1),
                                  juce::dontSendNotification);
         currentToneLabel.setColour(juce::Label::textColourId, juce::Colour(mutedText));
         return;
     }
 
-    const auto current = processor.selectedPartTone();
-    const auto tuple = fa07::tones::ToneTuple {
+    const auto current = processor.selectedZoneTone();
+    const auto tuple = fantom0::tones::ToneTuple {
         static_cast<std::uint8_t>(current.msb),
         static_cast<std::uint8_t>(current.lsb),
         static_cast<std::uint8_t>(current.program)
     };
-    const auto* entry = fa07::tones::findFactoryTone(tuple);
+    const auto* entry = fantom0::tones::findFactoryTone(tuple);
     auto description = entry != nullptr
         ? toneKind(*entry) + " | " + utf8(entry->category) + " | " + utf8(entry->name)
         : juce::String("User / EXP / unlisted tone");
     description << "  [MSB " << current.msb << ", LSB " << current.lsb
                 << ", PC " << (current.program + 1) << "]";
-    currentToneLabel.setText("Current Part " + juce::String(processor.selectedPartIndex() + 1)
+    currentToneLabel.setText("Current Zone " + juce::String(processor.selectedZoneIndex() + 1)
                                  + ": " + description,
                              juce::dontSendNotification);
     currentToneLabel.setColour(juce::Label::textColourId,
                                juce::Colour(entry != nullptr ? primary : warning));
 }
 
-void FA07EditorAudioProcessorEditor::showPushConfirmation()
+void Fantom0EditorAudioProcessorEditor::showPushConfirmation()
 {
-    const auto part = processor.selectedPartIndex() + 1;
+    const auto zone = processor.selectedZoneIndex() + 1;
     const auto options = juce::MessageBoxOptions()
         .withIconType(juce::MessageBoxIconType::WarningIcon)
-        .withTitle("Push snapshot to FA")
-        .withMessage("This writes the current Tone assignment and eight editable Part "
-                     + juce::String(part)
-                     + " parameters, plus the valid Reverb snapshot, to the FA temporary buffer. "
+        .withTitle("Push snapshot to FANTOM")
+        .withMessage("This writes the current Tone assignment and eight editable Zone "
+                     + juce::String(zone)
+                     + " parameters, plus the valid Reverb snapshot, to the FANTOM temporary Scene. "
                        "It does not write User Memory. Continue?")
-        .withButton("Push to FA")
+        .withButton("Push to FANTOM")
         .withButton("Cancel");
 
     juce::AlertWindow::showAsync(options,
-        [safe = juce::Component::SafePointer<FA07EditorAudioProcessorEditor>(this)](int result) {
+        [safe = juce::Component::SafePointer<Fantom0EditorAudioProcessorEditor>(this)](int result) {
             if (safe != nullptr && result == 1)
-                safe->processor.pushSelectedSnapshotToFA();
+                safe->processor.pushSelectedSnapshotToDevice();
         });
 }
 
-juce::String FA07EditorAudioProcessorEditor::selectedInputIdentifier() const
+juce::String Fantom0EditorAudioProcessorEditor::selectedInputIdentifier() const
 {
     const auto index = inputCombo.getSelectedId() - 1;
     return juce::isPositiveAndBelow(index, static_cast<int>(inputDevices.size()))
         ? inputDevices[static_cast<std::size_t>(index)].identifier : juce::String {};
 }
 
-juce::String FA07EditorAudioProcessorEditor::selectedOutputIdentifier() const
+juce::String Fantom0EditorAudioProcessorEditor::selectedOutputIdentifier() const
 {
     const auto index = outputCombo.getSelectedId() - 1;
     return juce::isPositiveAndBelow(index, static_cast<int>(outputDevices.size()))
         ? outputDevices[static_cast<std::size_t>(index)].identifier : juce::String {};
 }
 
-void FA07EditorAudioProcessorEditor::fa07StatusChanged()
+void Fantom0EditorAudioProcessorEditor::fantomStatusChanged()
 {
     refreshPortLists();
     refreshStatus();
 }
 
-void FA07EditorAudioProcessorEditor::fa07LogChanged()
+void Fantom0EditorAudioProcessorEditor::fantomLogChanged()
 {
     logEditor.setText(processor.diagnosticLog(), false);
     logEditor.moveCaretToEnd();
 }
 
-void FA07EditorAudioProcessorEditor::timerCallback()
+void Fantom0EditorAudioProcessorEditor::timerCallback()
 {
     refreshStatus();
 }

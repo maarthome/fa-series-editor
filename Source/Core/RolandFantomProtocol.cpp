@@ -1,10 +1,10 @@
-#include "Core/RolandFaProtocol.h"
+#include "Core/RolandFantomProtocol.h"
 
 #include <algorithm>
 #include <iterator>
 #include <utility>
 
-namespace fa07::protocol {
+namespace fantom0::protocol {
 namespace {
 
 constexpr Byte kUniversalNonRealtime = 0x7E;
@@ -13,6 +13,11 @@ constexpr Byte kIdentityRequest = 0x01;
 constexpr Byte kIdentityReply = 0x02;
 constexpr Byte kRq1Command = 0x11;
 constexpr Byte kDt1Command = 0x12;
+
+// F0, manufacturer, device, four model-ID bytes, command, then the address.
+constexpr std::size_t kCommandIndex = 3 + kFantomModelId.size();
+constexpr std::size_t kAddressIndex = kCommandIndex + 1;
+constexpr std::size_t kDataIndex = kAddressIndex + 4;
 
 [[nodiscard]] constexpr bool isIdentityTargetDeviceId(Byte deviceId) noexcept
 {
@@ -30,15 +35,10 @@ constexpr Byte kDt1Command = 0x12;
     return isIdentityTargetDeviceId(deviceId);
 }
 
-// The FA's transmitted DT1 definition permits 00-1F and 7F.
+// The FANTOM's transmitted DT1 definition permits 00-1F and 7F.
 [[nodiscard]] constexpr bool isDt1DeviceId(Byte deviceId) noexcept
 {
     return deviceId <= 0x1F || deviceId == kBroadcastDeviceId;
-}
-
-[[nodiscard]] constexpr bool isKnownModel(FaModel model) noexcept
-{
-    return model == FaModel::Fa06 || model == FaModel::Fa08 || model == FaModel::Fa07;
 }
 
 [[nodiscard]] bool containsHighBit(std::span<const Byte> frame) noexcept
@@ -108,16 +108,15 @@ void requireSevenBitData(std::span<const Byte> data)
             return failure(ParseError::InvalidDeviceId);
         if (frame[5] != kRolandManufacturerId)
             return failure(ParseError::UnsupportedManufacturer);
-        if (frame[6] != 0x77 || frame[7] != 0x02 || frame[8] != 0x00 || frame[9] != 0x00)
-            return failure(ParseError::InvalidModelId);
-        if (frame[11] != 0x00 || frame[13] != 0x00)
-            return failure(ParseError::InvalidIdentityReply);
 
-        const auto model = static_cast<FaModel>(frame[10]);
-        if (!isKnownModel(model))
-            return failure(ParseError::InvalidModelId);
-
-        return success(IdentityReply { frame[2], model, frame[12] });
+        // Roland does not publish the FANTOM-0 Identity Reply, so no family or
+        // member byte is rejected here. The bytes are reported verbatim and the
+        // device is confirmed by a Temporary Scene read instead.
+        return success(IdentityReply {
+            frame[2],
+            { frame[6], frame[7] },
+            { frame[8], frame[9] },
+            { frame[10], frame[11], frame[12], frame[13] } });
     }
 
     return failure(ParseError::UnsupportedMessage);
@@ -125,15 +124,15 @@ void requireSevenBitData(std::span<const Byte> data)
 
 [[nodiscard]] ParseResult parseRoland(std::span<const Byte> frame)
 {
-    if (frame.size() < 7)
+    if (frame.size() < 8)
         return failure(ParseError::Truncated);
     if (frame[1] != kRolandManufacturerId)
         return failure(ParseError::UnsupportedManufacturer);
-    if (!std::equal(kFaModelId.begin(), kFaModelId.end(), frame.begin() + 3))
+    if (!std::equal(kFantomModelId.begin(), kFantomModelId.end(), frame.begin() + 3))
         return failure(ParseError::InvalidModelId);
 
-    if (frame[6] == kRq1Command) {
-        constexpr std::size_t expectedSize = 17;
+    if (frame[kCommandIndex] == kRq1Command) {
+        constexpr std::size_t expectedSize = 18;
         if (frame.size() < expectedSize)
             return failure(ParseError::Truncated);
         if (frame.size() > expectedSize)
@@ -143,9 +142,13 @@ void requireSevenBitData(std::span<const Byte> data)
         if (!isRq1DeviceId(frame[2]))
             return failure(ParseError::InvalidDeviceId);
 
-        const Address address { std::array<Byte, 4> { frame[7], frame[8], frame[9], frame[10] } };
-        const Address size { std::array<Byte, 4> { frame[11], frame[12], frame[13], frame[14] } };
-        if (rolandChecksum(frame.subspan(7, 8)) != frame[15])
+        const Address address { std::array<Byte, 4> {
+            frame[kAddressIndex], frame[kAddressIndex + 1],
+            frame[kAddressIndex + 2], frame[kAddressIndex + 3] } };
+        const Address size { std::array<Byte, 4> {
+            frame[kAddressIndex + 4], frame[kAddressIndex + 5],
+            frame[kAddressIndex + 6], frame[kAddressIndex + 7] } };
+        if (rolandChecksum(frame.subspan(kAddressIndex, 8)) != frame[kAddressIndex + 8])
             return failure(ParseError::InvalidChecksum);
         if (size.value() == 0)
             return failure(ParseError::ZeroSize);
@@ -153,10 +156,10 @@ void requireSevenBitData(std::span<const Byte> data)
         return success(Rq1Message { frame[2], address, size });
     }
 
-    if (frame[6] == kDt1Command) {
-        // Thirteen bytes can carry the header, address, checksum and EOX but no
+    if (frame[kCommandIndex] == kDt1Command) {
+        // Fourteen bytes can carry the header, address, checksum and EOX but no
         // data. Distinguish that malformed packet from a genuinely truncated one.
-        constexpr std::size_t emptyPacketSize = 13;
+        constexpr std::size_t emptyPacketSize = 14;
         if (frame.size() < emptyPacketSize)
             return failure(ParseError::Truncated);
         if (frame.size() == emptyPacketSize)
@@ -168,12 +171,16 @@ void requireSevenBitData(std::span<const Byte> data)
         if (!isDt1DeviceId(frame[2]))
             return failure(ParseError::InvalidDeviceId);
 
-        const Address address { std::array<Byte, 4> { frame[7], frame[8], frame[9], frame[10] } };
+        const Address address { std::array<Byte, 4> {
+            frame[kAddressIndex], frame[kAddressIndex + 1],
+            frame[kAddressIndex + 2], frame[kAddressIndex + 3] } };
         const auto checksumIndex = frame.size() - 2;
-        if (rolandChecksum(frame.subspan(7, checksumIndex - 7)) != frame[checksumIndex])
+        if (rolandChecksum(frame.subspan(kAddressIndex, checksumIndex - kAddressIndex))
+            != frame[checksumIndex])
             return failure(ParseError::InvalidChecksum);
 
-        Bytes data(frame.begin() + 11, frame.begin() + static_cast<std::ptrdiff_t>(checksumIndex));
+        Bytes data(frame.begin() + static_cast<std::ptrdiff_t>(kDataIndex),
+                   frame.begin() + static_cast<std::ptrdiff_t>(checksumIndex));
         return success(Dt1Message { frame[2], address, std::move(data) });
     }
 
@@ -200,22 +207,26 @@ Bytes buildIdentityRequest(Byte deviceId)
              kGeneralInformation, kIdentityRequest, kSysExEnd };
 }
 
-Bytes buildIdentityReply(Byte deviceId, FaModel model, Byte firmwareRevisionCode)
+Bytes buildIdentityReply(
+    Byte deviceId,
+    std::array<Byte, 2> familyCode,
+    std::array<Byte, 2> familyNumber,
+    std::array<Byte, 4> softwareRevision)
 {
     if (!isIdentityReplyDeviceId(deviceId))
         throw std::invalid_argument("invalid Identity Reply device ID");
-    if (!isKnownModel(model))
-        throw std::invalid_argument("invalid FA model");
-    if (firmwareRevisionCode > 0x7F)
-        throw std::invalid_argument("firmware revision is not a 7-bit value");
 
-    return {
+    Bytes frame {
         kSysExStart, kUniversalNonRealtime, deviceId,
         kGeneralInformation, kIdentityReply,
-        kRolandManufacturerId, 0x77, 0x02, 0x00, 0x00,
-        static_cast<Byte>(model), 0x00, firmwareRevisionCode, 0x00,
-        kSysExEnd
+        kRolandManufacturerId
     };
+    frame.insert(frame.end(), familyCode.begin(), familyCode.end());
+    frame.insert(frame.end(), familyNumber.begin(), familyNumber.end());
+    frame.insert(frame.end(), softwareRevision.begin(), softwareRevision.end());
+    requireSevenBitData(std::span<const Byte>(frame).subspan(6));
+    frame.push_back(kSysExEnd);
+    return frame;
 }
 
 Bytes buildRq1(Byte deviceId, Address address, Address size)
@@ -226,10 +237,11 @@ Bytes buildRq1(Byte deviceId, Address address, Address size)
         throw std::invalid_argument("RQ1 size must be non-zero");
 
     Bytes frame { kSysExStart, kRolandManufacturerId, deviceId,
-                  kFaModelId[0], kFaModelId[1], kFaModelId[2], kRq1Command };
+                  kFantomModelId[0], kFantomModelId[1], kFantomModelId[2], kFantomModelId[3],
+                  kRq1Command };
     appendAddress(frame, address);
     appendAddress(frame, size);
-    frame.push_back(rolandChecksum(std::span<const Byte>(frame).subspan(7, 8)));
+    frame.push_back(rolandChecksum(std::span<const Byte>(frame).subspan(kAddressIndex, 8)));
     frame.push_back(kSysExEnd);
     return frame;
 }
@@ -246,11 +258,12 @@ Bytes buildDt1(Byte deviceId, Address address, std::span<const Byte> data)
     requireSevenBitData(data);
 
     Bytes frame { kSysExStart, kRolandManufacturerId, deviceId,
-                  kFaModelId[0], kFaModelId[1], kFaModelId[2], kDt1Command };
-    frame.reserve(13 + data.size());
+                  kFantomModelId[0], kFantomModelId[1], kFantomModelId[2], kFantomModelId[3],
+                  kDt1Command };
+    frame.reserve(kDataIndex + 2 + data.size());
     appendAddress(frame, address);
     frame.insert(frame.end(), data.begin(), data.end());
-    frame.push_back(rolandChecksum(std::span<const Byte>(frame).subspan(7)));
+    frame.push_back(rolandChecksum(std::span<const Byte>(frame).subspan(kAddressIndex)));
     frame.push_back(kSysExEnd);
     return frame;
 }
@@ -284,8 +297,8 @@ std::string_view parseErrorMessage(ParseError error) noexcept
     case ParseError::UnsupportedManufacturer: return "unsupported manufacturer";
     case ParseError::UnsupportedMessage: return "unsupported SysEx message";
     case ParseError::InvalidDeviceId: return "invalid device ID";
-    case ParseError::InvalidModelId: return "message is not for the FA-06/07/08 family";
-    case ParseError::InvalidIdentityReply: return "malformed FA Identity Reply";
+    case ParseError::InvalidModelId: return "message is not for the FANTOM-06/07/08 family";
+    case ParseError::InvalidIdentityReply: return "malformed Identity Reply";
     case ParseError::InvalidChecksum: return "invalid Roland checksum";
     case ParseError::EmptyData: return "DT1 message has no data";
     case ParseError::ZeroSize: return "RQ1 message requests zero bytes";
@@ -294,4 +307,4 @@ std::string_view parseErrorMessage(ParseError error) noexcept
     return "unknown parse error";
 }
 
-} // namespace fa07::protocol
+} // namespace fantom0::protocol

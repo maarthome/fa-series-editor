@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/FaToneCatalog.h"
+#include "Core/FantomToneCatalog.h"
 #include "PluginProcessor.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -9,13 +9,13 @@
 #include <memory>
 #include <vector>
 
-class FA07EditorAudioProcessorEditor final
+class Fantom0EditorAudioProcessorEditor final
     : public juce::AudioProcessorEditor,
-      private FA07EditorAudioProcessor::Listener,
+      private Fantom0EditorAudioProcessor::Listener,
       private juce::Timer {
 public:
-    explicit FA07EditorAudioProcessorEditor(FA07EditorAudioProcessor&);
-    ~FA07EditorAudioProcessorEditor() override;
+    explicit Fantom0EditorAudioProcessorEditor(Fantom0EditorAudioProcessor&);
+    ~Fantom0EditorAudioProcessorEditor() override;
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -25,26 +25,26 @@ private:
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
-    void fa07StatusChanged() override;
-    void fa07LogChanged() override;
+    void fantomStatusChanged() override;
+    void fantomLogChanged() override;
     void timerCallback() override;
     void configureSlider(juce::Slider&, juce::Label&, const juce::String& labelText);
     void refreshPortLists();
     void refreshStatus();
-    void rebuildPartAttachments();
-    void selectTrackPart(int partIndex);
-    void refreshPartButtons();
+    void rebuildZoneAttachments();
+    void selectTrackPart(int zoneIndex);
+    void refreshZoneButtons();
     void rebuildToneResults(bool selectCurrentTone);
     void refreshCurrentToneLabel();
     void refreshToneNavigation();
-    void applyTone(const fa07::tones::ToneEntry&);
+    void applyTone(const fantom0::tones::ToneEntry&);
     void stepTone(int direction);
-    [[nodiscard]] const fa07::tones::ToneEntry* selectedToneEntry() const;
+    [[nodiscard]] const fantom0::tones::ToneEntry* selectedToneEntry() const;
     void showPushConfirmation();
     juce::String selectedInputIdentifier() const;
     juce::String selectedOutputIdentifier() const;
 
-    FA07EditorAudioProcessor& processor;
+    Fantom0EditorAudioProcessor& processor;
     juce::LookAndFeel_V4 lookAndFeel;
 
     juce::Label titleLabel;
@@ -55,16 +55,16 @@ private:
     juce::Label errorLabel;
     juce::Label inputLabel;
     juce::Label outputLabel;
-    juce::Label partLabel;
+    juce::Label zoneLabel;
 
     juce::ComboBox inputCombo;
     juce::ComboBox outputCombo;
-    std::array<juce::TextButton, 16> partButtons;
+    std::array<juce::TextButton, 16> zoneButtons;
     juce::TextButton refreshButton { "Rescan" };
     juce::TextButton connectButton { "Connect" };
     juce::TextButton identifyButton { "Identify" };
-    juce::TextButton pullButton { "Pull from FA" };
-    juce::TextButton pushButton { "Push to FA" };
+    juce::TextButton pullButton { "Pull from FANTOM" };
+    juce::TextButton pushButton { "Push to FANTOM" };
     juce::TextButton panicButton { "Panic" };
     juce::ToggleButton liveWriteButton { "Live Write" };
 
@@ -82,18 +82,22 @@ private:
     juce::Slider cutoffSlider;
     juce::Slider resonanceSlider;
     juce::Slider attackSlider;
+    juce::Slider decaySlider;
     juce::Slider releaseSlider;
     juce::Slider reverbSendSlider;
-    juce::ToggleButton muteButton { "Mute Part" };
+    juce::Slider chorusSendSlider;
+    juce::ToggleButton muteButton { "Mute Zone" };
     juce::Label levelLabel;
     juce::Label panLabel;
     juce::Label cutoffLabel;
     juce::Label resonanceLabel;
     juce::Label attackLabel;
+    juce::Label decayLabel;
     juce::Label releaseLabel;
     juce::Label reverbSendLabel;
+    juce::Label chorusSendLabel;
 
-    juce::ToggleButton reverbSwitch { "Studio Reverb" };
+    juce::ToggleButton reverbSwitch { "Scene Reverb" };
     juce::ComboBox reverbTypeCombo;
     juce::Label reverbTypeLabel;
     juce::TextEditor logEditor;
@@ -103,8 +107,10 @@ private:
     std::unique_ptr<SliderAttachment> cutoffAttachment;
     std::unique_ptr<SliderAttachment> resonanceAttachment;
     std::unique_ptr<SliderAttachment> attackAttachment;
+    std::unique_ptr<SliderAttachment> decayAttachment;
     std::unique_ptr<SliderAttachment> releaseAttachment;
     std::unique_ptr<SliderAttachment> reverbSendAttachment;
+    std::unique_ptr<SliderAttachment> chorusSendAttachment;
     std::unique_ptr<ButtonAttachment> muteAttachment;
     std::unique_ptr<ButtonAttachment> reverbSwitchAttachment;
     std::unique_ptr<ComboAttachment> reverbTypeAttachment;
@@ -112,14 +118,14 @@ private:
 
     std::vector<juce::MidiDeviceInfo> inputDevices;
     std::vector<juce::MidiDeviceInfo> outputDevices;
-    std::vector<const fa07::tones::ToneEntry*> toneResultEntries;
-    bool lastSelectedPartValid {};
+    std::vector<const fantom0::tones::ToneEntry*> toneResultEntries;
+    bool lastSelectedZoneValid {};
     int attachedPart { -1 };
     juce::Rectangle<int> connectionPanel;
-    juce::Rectangle<int> partPanel;
+    juce::Rectangle<int> zonePanel;
     juce::Rectangle<int> tonePanel;
     juce::Rectangle<int> editorPanel;
     juce::Rectangle<int> logPanel;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FA07EditorAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Fantom0EditorAudioProcessorEditor)
 };

@@ -2,9 +2,9 @@
 
 #include <cstdint>
 
-namespace fa07::routing {
+namespace fantom0::routing {
 
-inline constexpr int kPartCount = 16;
+inline constexpr int kZoneCount = 16;
 inline constexpr int kFirstMidiChannel = 1;
 inline constexpr int kLastMidiChannel = 16;
 
@@ -38,29 +38,29 @@ struct ReceiveChannelResolution final {
     bool verified {};
 };
 
-/** Resolves the MIDI channel used to address one FA Part.
+/** Resolves the MIDI channel used to address one FANTOM Zone.
 
-    FA Studio Set Part indexes and receive-channel values are zero-based.
-    Until a valid receive-channel byte has been verified from hardware, Part N
+    FA Studio Set Zone indexes and receive-channel values are zero-based.
+    Until a valid receive-channel byte has been verified from hardware, Zone N
     falls back to MIDI Channel N. Invalid input never escapes the MIDI 1--16
     range and an invalid reported channel is deliberately treated as unverified.
 */
 [[nodiscard]] constexpr ReceiveChannelResolution resolveReceiveChannel(
-    int partIndexZeroBased,
+    int zoneIndexZeroBased,
     int reportedReceiveChannelZeroBased,
     bool receiveChannelVerified) noexcept
 {
-    const auto boundedPart = partIndexZeroBased < 0
+    const auto boundedPart = zoneIndexZeroBased < 0
         ? 0
-        : (partIndexZeroBased >= kPartCount ? kPartCount - 1 : partIndexZeroBased);
+        : (zoneIndexZeroBased >= kZoneCount ? kZoneCount - 1 : zoneIndexZeroBased);
 
     if (receiveChannelVerified
         && reportedReceiveChannelZeroBased >= 0
-        && reportedReceiveChannelZeroBased < kPartCount) {
+        && reportedReceiveChannelZeroBased < kZoneCount) {
         return { reportedReceiveChannelZeroBased + 1, true };
     }
 
     return { boundedPart + 1, false };
 }
 
-} // namespace fa07::routing
+} // namespace fantom0::routing
