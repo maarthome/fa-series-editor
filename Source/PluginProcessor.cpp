@@ -320,7 +320,9 @@ public:
         if (identityInProgress && now >= identityDeadlineMs) {
             identityInProgress = false;
             releaseSharedHardwareOperation();
-            setError("Identity timed out. Check FANTOM MIDI ports and USB driver, then retry");
+            setError("Identity timed out. The FANTOM-0 may not answer an Identity "
+                     "Request at all - check SYSTEM:MIDI Receive Exclusive is ON and "
+                     "that this is not the DAW CTRL port, then just press Pull");
         }
         if (pullInProgress && now >= pullDeadlineMs) {
             pullInProgress = false;
@@ -467,7 +469,7 @@ public:
     void pullSelectedPart()
     {
         const juce::ScopedLock metadataGuard(metadataLock);
-        if (!requireIdentified("Pull from FANTOM"))
+        if (!requireConnected("Pull from FANTOM"))
             return;
         if (operationInProgress())
             return;
@@ -696,10 +698,15 @@ public:
         result.connectionText = transportStatus.message.isNotEmpty()
             ? transportStatus.message
             : (result.connected ? "Connected" : "Disconnected");
-        result.deviceText = currentIdentity
-            ? describeIdentity(*currentIdentity)
-                + " / Device " + juce::String(static_cast<int>(currentIdentity->deviceId) + 1)
-            : "No FANTOM detected";
+        if (!currentIdentity)
+            result.deviceText = "No FANTOM detected";
+        else if (identityFromSceneRead)
+            result.deviceText = "FANTOM confirmed by Scene read / Device "
+                + juce::String(static_cast<int>(currentIdentity->deviceId) + 1)
+                + " / no Identity Reply";
+        else
+            result.deviceText = describeIdentity(*currentIdentity)
+                + " / Device " + juce::String(static_cast<int>(currentIdentity->deviceId) + 1);
 
         if (identityInProgress)
             result.snapshotText = "Waiting for Identity Reply...";
@@ -938,6 +945,7 @@ private:
                 // Provenance invalidation must happen before this just-read
                 // Zone is marked valid, otherwise a device change erases the
                 // receive-channel verification we are about to use.
+                confirmDeviceFromSceneRead(message.deviceId);
                 captureSnapshotIdentity();
                 const auto receiveChannel = juce::jlimit(0, 15,
                     static_cast<int>(message.data[fantom0::addresses::kZoneReceiveChannelOffset.value()]));
@@ -972,6 +980,7 @@ private:
 
         if (message.address == fantom0::addresses::kSceneReverb
             && message.data.size() >= fantom0::addresses::kSceneReverbSize.value()) {
+            confirmDeviceFromSceneRead(message.deviceId);
             captureSnapshotIdentity();
             reverbValid = true;
             handledFullBlock = true;
@@ -1078,17 +1087,47 @@ private:
         return ok;
     }
 
-    bool requireIdentified(const juce::String& operation)
+    bool requireConnected(const juce::String& operation)
     {
         if (!transport.isConnected()) {
             setError(operation + ": MIDI is disconnected");
             return false;
         }
+        return true;
+    }
+
+    bool requireIdentified(const juce::String& operation)
+    {
+        if (!requireConnected(operation))
+            return false;
         if (!currentIdentity) {
-            setError(operation + ": identify the FANTOM first");
+            setError(operation + ": identify the FANTOM, or Pull to confirm it");
             return false;
         }
         return true;
+    }
+
+    // Roland documents no Identity Reply for the FANTOM-06/07/08 and some units
+    // never send one, so Pull must not be gated behind it. A DT1 returned from
+    // a Temporary Scene read addressed with model ID 00 00 00 5BH is itself
+    // proof that a FANTOM-0 is answering: synthesise an identity from it so the
+    // snapshot-provenance, live-write and UI-enabling logic all keep working.
+    void confirmDeviceFromSceneRead(Byte deviceId)
+    {
+        if (currentIdentity)
+            return;
+
+        currentIdentity = IdentityReply {
+            deviceId, { 0x00, 0x00 }, { 0x00, 0x00 }, { 0x00, 0x00, 0x00, 0x00 } };
+        identityFromSceneRead = true;
+        if (identityInProgress) {
+            identityInProgress = false;
+            releaseSharedHardwareOperation();
+        }
+        lastError.clear();
+        addLog("FANTOM confirmed by Temporary Scene read (Device ID "
+               + juce::String(static_cast<int>(deviceId) + 1)
+               + "); no Identity Reply was needed");
     }
 
     bool acquireSharedHardwareOperation(const juce::String& operation)
@@ -1267,6 +1306,7 @@ private:
     juce::ListenerList<Fantom0EditorAudioProcessor::Listener> listeners;
     juce::StringArray logLines;
     std::optional<IdentityReply> currentIdentity;
+    bool identityFromSceneRead {};
     int selectedPart {};
     std::atomic<int> midiTargetPart { 0 };
     // Zero means this instance has not actually sent Channel Voice MIDI in

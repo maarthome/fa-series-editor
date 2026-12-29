@@ -45,8 +45,18 @@ the Universal Identity Reply, so this fork does not pretend to decode a model
 name from it. `Identify` accepts any Roland reply and reports its family, member
 and version bytes verbatim. What actually proves the instrument is a FANTOM-0 is
 `Pull`: a successful Temporary Scene read addressed with model ID
-`00 00 00 5B`. `Push` still requires both a reply and a valid pull, exactly as
-upstream required Identity plus a valid pull.
+`00 00 00 5B`.
+
+Because some units answer no Identity Request at all, **`Pull` does not require
+an Identity Reply**. A DT1 returned from a Temporary Scene read confirms the
+instrument on its own, and the status line then reads "FANTOM confirmed by Scene
+read". `Push` still requires a confirmed device plus a valid pull, so the
+write-safety gate is unchanged.
+
+If `Identify` times out, check that **Receive Exclusive is ON** under
+`MENU -> SYSTEM -> MIDI` - the MIDI Implementation notes that RQ1 and DT1 are
+not received while it is off - and that the editor is on the FANTOM's main USB
+MIDI port rather than `DAW CTRL`. Then just press `Pull`.
 
 ## Features
 
