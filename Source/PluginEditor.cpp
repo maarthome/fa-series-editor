@@ -481,7 +481,10 @@ void Fantom0EditorAudioProcessorEditor::refreshStatus()
                           juce::Colour(status.connected ? (status.identified ? primary : warning) : panelBorder));
     statusLabel.setColour(juce::Label::textColourId,
                           status.connected && status.identified ? juce::Colour(background) : juce::Colour(text));
-    deviceLabel.setText(status.deviceText, juce::dontSendNotification);
+    deviceLabel.setText(status.sceneName.isNotEmpty()
+                            ? status.deviceText + "   |   Scene: " + status.sceneName
+                            : status.deviceText,
+                        juce::dontSendNotification);
     snapshotLabel.setText(status.snapshotText + (status.liveWriteEnabled ? "  |  LIVE WRITE ON" : ""),
                           juce::dontSendNotification);
     snapshotLabel.setColour(juce::Label::textColourId,

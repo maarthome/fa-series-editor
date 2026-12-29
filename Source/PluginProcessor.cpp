@@ -466,6 +466,15 @@ public:
         notifyStatus();
     }
 
+    // Pull can run before any Identity Reply has arrived, so requests must not
+    // dereference currentIdentity. Roland's factory default device ID is 17
+    // (0x10), which is what the editor addresses until hardware tells it more.
+    [[nodiscard]] Byte requestDeviceId() const noexcept
+    {
+        return currentIdentity ? currentIdentity->deviceId
+                               : fantom0::protocol::kDefaultDeviceId;
+    }
+
     void pullSelectedPart()
     {
         const juce::ScopedLock metadataGuard(metadataLock);
@@ -486,11 +495,15 @@ public:
         reverbValid = false;
         std::vector<juce::MidiMessage> requests;
         requests.push_back(makeMidiMessage(fantom0::protocol::buildRq1(
-            currentIdentity->deviceId,
+            requestDeviceId(),
+            fantom0::addresses::kSceneCommon,
+            fantom0::addresses::kSceneNameSize)));
+        requests.push_back(makeMidiMessage(fantom0::protocol::buildRq1(
+            requestDeviceId(),
             fantom0::addresses::sceneZone(static_cast<std::size_t>(zone)),
             fantom0::addresses::kSceneZoneSize)));
         requests.push_back(makeMidiMessage(fantom0::protocol::buildRq1(
-            currentIdentity->deviceId,
+            requestDeviceId(),
             fantom0::addresses::kSceneReverb,
             fantom0::addresses::kSceneReverbSize)));
         if (!transport.enqueueSysExBatch(requests)) {
@@ -698,6 +711,7 @@ public:
         result.connectionText = transportStatus.message.isNotEmpty()
             ? transportStatus.message
             : (result.connected ? "Connected" : "Disconnected");
+        result.sceneName = sceneName;
         if (!currentIdentity)
             result.deviceText = "No FANTOM detected";
         else if (identityFromSceneRead)
@@ -976,6 +990,19 @@ private:
                     }
                 }
             }
+        }
+
+        if (message.address == fantom0::addresses::kSceneCommon
+            && message.data.size() >= fantom0::addresses::kSceneNameLength) {
+            confirmDeviceFromSceneRead(message.deviceId);
+            juce::String name;
+            for (std::size_t index = 0; index < fantom0::addresses::kSceneNameLength; ++index) {
+                const auto character = message.data[index];
+                if (character >= 0x20 && character < 0x7F)
+                    name += static_cast<juce::juce_wchar>(character);
+            }
+            sceneName = name.trim();
+            addLog("Scene name read from Temporary Scene: \"" + sceneName + "\"");
         }
 
         if (message.address == fantom0::addresses::kSceneReverb
@@ -1307,6 +1334,7 @@ private:
     juce::StringArray logLines;
     std::optional<IdentityReply> currentIdentity;
     bool identityFromSceneRead {};
+    juce::String sceneName;
     int selectedPart {};
     std::atomic<int> midiTargetPart { 0 };
     // Zero means this instance has not actually sent Channel Voice MIDI in

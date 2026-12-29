@@ -21,6 +21,10 @@ inline constexpr Address kTemporaryScene { 0x02, 0x00, 0x00, 0x00 };
 // Temporary Scene 02 00 00 00H + Scene Common 00 00 00H + 00 10H.
 inline constexpr Address kSceneCommon { 0x02, 0x00, 0x00, 0x00 };
 inline constexpr Address kSceneLevelOffset { 0x00, 0x00, 0x00, 0x10 };
+
+// Scene Name occupies the first 16 bytes of Scene Common as ASCII.
+inline constexpr Address kSceneNameSize { 0x00, 0x00, 0x00, 0x10 };
+inline constexpr std::size_t kSceneNameLength = 16;
 inline constexpr Address kSceneLevel { 0x02, 0x00, 0x00, 0x10 };
 
 // Scene Chorus (offset 00 02 00H) and Scene Reverb (offset 00 03 00H). Both

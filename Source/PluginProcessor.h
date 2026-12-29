@@ -53,6 +53,7 @@ public:
         juce::String deviceText { "No FANTOM detected" };
         juce::String snapshotText { "No hardware snapshot" };
         juce::String lastError {};
+        juce::String sceneName {};
     };
 
     class Listener {
