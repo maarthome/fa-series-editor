@@ -2,8 +2,10 @@
 
 #include "Core/RolandFantomProtocol.h"
 
+#include <array>
 #include <cstddef>
 #include <stdexcept>
+#include <string_view>
 
 namespace fantom0::addresses {
 
@@ -46,10 +48,25 @@ inline constexpr Address kChorusSwitch { 0x02, 0x00, 0x02, 0x00 };
 inline constexpr Address kChorusType { 0x02, 0x00, 0x02, 0x01 };
 inline constexpr Address kChorusLevel { 0x02, 0x00, 0x02, 0x02 };
 
-// FANTOM-0 reverb types are 0-7 and chorus types 0-9. The editor labels them
-// numerically rather than reproducing Roland's algorithm names.
-inline constexpr int kReverbTypeCount = 8;
-inline constexpr int kChorusTypeCount = 10;
+// The MIDI Implementation gives Reverb Type as 0-7 and Chorus Type as 0-9 but
+// names none of the values. The Parameter Guide documents exactly seven reverb
+// algorithms and nine chorus algorithms; with OFF at 0 each list fills its
+// documented range exactly, so the names below follow the Guide's own order.
+// That ordering is inferred rather than stated, and is easily checked against
+// the instrument's own screen.
+inline constexpr std::array<std::string_view, 8> kReverbTypeNames {
+    "OFF", "INTEGRA-7", "Warm Hall", "Hall",
+    "GS Reverb", "SRV-2000", "SRV-2000 NL", "GM2 Reverb"
+};
+
+inline constexpr std::array<std::string_view, 10> kChorusTypeNames {
+    "OFF", "Chorus", "CE-1", "SDD-320", "Delay",
+    "T-Ctrl Delay", "Delay>Tremolo", "2Tap Pan Delay", "3Tap Pan Delay",
+    "JUNO-106 Chorus"
+};
+
+inline constexpr int kReverbTypeCount = static_cast<int>(kReverbTypeNames.size());
+inline constexpr int kChorusTypeCount = static_cast<int>(kChorusTypeNames.size());
 
 // Scene Zone 1-16 occupy offsets 00 10 00H to 00 1F 00H, one 0x49-byte block
 // each. Scene Zone EQ (00 20 00H) and Scene Zone Control (00 30 00H) follow and

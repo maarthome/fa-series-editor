@@ -192,8 +192,10 @@ Fantom0EditorAudioProcessorEditor::Fantom0EditorAudioProcessorEditor(Fantom0Edit
     tonePreviousButton.setTooltip("Load the previous tone from the filtered list");
     toneNextButton.setTooltip("Load the next tone from the filtered list");
 
-    for (int typeIndex = 0; typeIndex < fantom0::addresses::kReverbTypeCount; ++typeIndex)
-        reverbTypeCombo.addItem("Type " + juce::String(typeIndex), typeIndex + 1);
+    for (int typeIndex = 0; typeIndex < fantom0::addresses::kReverbTypeCount; ++typeIndex) {
+        const auto name = fantom0::addresses::kReverbTypeNames[static_cast<std::size_t>(typeIndex)];
+        reverbTypeCombo.addItem(juce::String(std::string(name)), typeIndex + 1);
+    }
 
     configureSlider(levelSlider, levelLabel, "Level");
     configureSlider(panSlider, panLabel, "Pan");

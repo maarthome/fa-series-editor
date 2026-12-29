@@ -1549,8 +1549,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout Fantom0EditorAudioProcessor:
         juce::ParameterID { reverbSwitchParameterId(), 1 }, "Scene Reverb Switch", true));
     layout.add(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { reverbTypeParameterId(), 1 }, "Scene Reverb Type",
-        juce::StringArray { "Type 0", "Type 1", "Type 2", "Type 3",
-                            "Type 4", "Type 5", "Type 6", "Type 7" }, 0));
+        [] {
+            juce::StringArray choices;
+            for (const auto name : fantom0::addresses::kReverbTypeNames)
+                choices.add(juce::String(std::string(name)));
+            return choices;
+        }(), 0));
     layout.add(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { liveWriteParameterId(), 1 }, "Live Write to Hardware", true));
 
