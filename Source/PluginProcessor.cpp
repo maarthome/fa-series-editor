@@ -1432,8 +1432,8 @@ void Fantom0EditorAudioProcessor::setStateInformation(const void* data, int size
     const auto tree = juce::ValueTree::fromXml(*xml);
     suppressParameterWritesOnThisThread = true;
     state_.replaceState(tree);
-    if (auto* liveWrite = state_.getParameter(liveWriteParameterId()))
-        liveWrite->setValueNotifyingHost(0.0f);
+    // Live Write stays as the project saved it. It still writes nothing until
+    // the selected Zone has a valid Pull snapshot from the connected device.
     suppressParameterWritesOnThisThread = false;
     impl_->loadMetadataFrom(tree);
 }
@@ -1552,7 +1552,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Fantom0EditorAudioProcessor:
         juce::StringArray { "Type 0", "Type 1", "Type 2", "Type 3",
                             "Type 4", "Type 5", "Type 6", "Type 7" }, 0));
     layout.add(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID { liveWriteParameterId(), 1 }, "Live Write to Hardware", false));
+        juce::ParameterID { liveWriteParameterId(), 1 }, "Live Write to Hardware", true));
 
     return layout;
 }

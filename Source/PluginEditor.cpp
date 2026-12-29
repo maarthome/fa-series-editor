@@ -114,6 +114,7 @@ Fantom0EditorAudioProcessorEditor::Fantom0EditorAudioProcessorEditor(Fantom0Edit
     setLookAndFeel(&lookAndFeel);
 
     titleLabel.setText("FANTOM-0 EDITOR", juce::dontSendNotification);
+    titleLabel.setMinimumHorizontalScale(0.6f);
     titleLabel.setColour(juce::Label::textColourId, juce::Colour(text));
     titleLabel.setFont(juce::FontOptions(25.0f, juce::Font::bold));
     addAndMakeVisible(titleLabel);
@@ -216,7 +217,9 @@ Fantom0EditorAudioProcessorEditor::Fantom0EditorAudioProcessorEditor(Fantom0Edit
     pushButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff774f20));
     panicButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff703b45));
     liveWriteButton.setColour(juce::ToggleButton::textColourId, juce::Colour(warning));
-    liveWriteButton.setTooltip("When enabled, later knob and DAW automation changes are sent immediately. "
+    liveWriteButton.setTooltip("On by default: knob and DAW automation changes are sent to the "
+                               "Temporary Scene immediately, with no Push. Writes only start once "
+                               "the selected Zone has been pulled. "
                                "It is reset to OFF whenever a project state is loaded.");
     pullButton.setTooltip("Read the selected Zone and Scene Reverb from the FANTOM temporary Scene.");
     pushButton.setTooltip("Write the valid project snapshot to the FANTOM temporary Scene and verify by read-back.");
@@ -305,8 +308,8 @@ void Fantom0EditorAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced(16);
     auto header = area.removeFromTop(50);
-    titleLabel.setBounds(header.removeFromLeft(230));
-    subtitleLabel.setBounds(header.removeFromLeft(390));
+    titleLabel.setBounds(header.removeFromLeft(560));
+    subtitleLabel.setBounds(header.removeFromLeft(320));
     statusLabel.setBounds(header.removeFromRight(210).reduced(6, 7));
 
     area.removeFromTop(8);
@@ -481,10 +484,19 @@ void Fantom0EditorAudioProcessorEditor::refreshStatus()
                           juce::Colour(status.connected ? (status.identified ? primary : warning) : panelBorder));
     statusLabel.setColour(juce::Label::textColourId,
                           status.connected && status.identified ? juce::Colour(background) : juce::Colour(text));
-    deviceLabel.setText(status.sceneName.isNotEmpty()
-                            ? status.deviceText + "   |   Scene: " + status.sceneName
-                            : status.deviceText,
-                        juce::dontSendNotification);
+    deviceLabel.setText(status.deviceText, juce::dontSendNotification);
+
+    // The scene being edited is the single most useful thing on screen, so it
+    // becomes the headline as soon as a Pull has read it.
+    if (status.sceneName.isNotEmpty()) {
+        titleLabel.setText(status.sceneName.toUpperCase(), juce::dontSendNotification);
+        subtitleLabel.setText("FANTOM-0 EDITOR  |  Temporary Scene  |  16-Zone editor",
+                              juce::dontSendNotification);
+    } else {
+        titleLabel.setText("FANTOM-0 EDITOR", juce::dontSendNotification);
+        subtitleLabel.setText("Unofficial Roland FANTOM-06 / 07 / 08  |  16-Zone editor",
+                              juce::dontSendNotification);
+    }
     snapshotLabel.setText(status.snapshotText + (status.liveWriteEnabled ? "  |  LIVE WRITE ON" : ""),
                           juce::dontSendNotification);
     snapshotLabel.setColour(juce::Label::textColourId,
