@@ -143,6 +143,18 @@ of a tuple already in the catalog. It cannot change MIDI addresses, catalog
 order or hardware behaviour. Missing or invalid files safely leave the numeric
 catalog active.
 
+`Tools/make-tones-csv-CLAUDE.py` builds this file from the FANTOM-06/07/08
+Sound List PDF supplied with your own instrument, which has the exact
+Bank / No. / Tone Name / MSB / LSB / PC / Category columns the overlay needs:
+
+```powershell
+pip install pdfplumber
+python Tools\make-tones-csv-CLAUDE.py "FANTOM-06_07_08_SoundList.pdf"
+```
+
+It writes straight to `%LOCALAPPDATA%\FANTOM-0 Editor\tones.csv`, prints its
+progress, and keeps everything local - `tones.csv` is in `.gitignore`.
+
 Only enter data that you have permission to use. Do not submit tone-name tables
 or private CSV files in issues or pull requests.
 
