@@ -73,7 +73,7 @@ MIDI port rather than `DAW CTRL`. Then just press `Pull`.
   process, including safe owner handoff.
 - Level, Pan, Cutoff, Resonance, Attack, Decay, Release, Mute, Reverb Send and
   Chorus Send for every Zone.
-- Scene Reverb switch and type (8 types).
+- Scene Reverb switch and type (8 types, labelled numerically - see below).
 - Explicit `Pull from FANTOM` and `Push to FANTOM` operations with SysEx
   checksum and read-back verification.
 - Tone selection by list or previous/next buttons.
@@ -217,12 +217,29 @@ build\Fantom0Probe_artefacts\Release\Fantom0Probe.exe
 build\Fantom0Probe_artefacts\Release\Fantom0Probe.exe --verify-shared-session
 ```
 
+## Verified on hardware
+
+Confirmed on a FANTOM-08 running firmware 2.3:
+
+| Area | Result |
+|---|---|
+| Identity Reply | answers with family `5B 03`, member `00 01`, v2.3, device ID 17 |
+| Scene Common `02 00 00 00` | Scene Name reads back as shown on the instrument |
+| Scene Zone `02 00 10 00` | zone block reads back correctly |
+| Tone tuple `00`/`01`/`02` | MSB 87 / LSB 93 / PC 61 read back as `0189 Ac Pop Piano 1` |
+| Tone writes | take effect on the instrument and pass read-back verification |
+| Zone controls | write correctly |
+
+Still unconfirmed: the names behind Reverb Type 0-7, and the drum-kit bank
+numbers, which are omitted rather than guessed.
+
 ## Current limitations
 
-- Verified against a FANTOM-08: Scene Common, the Scene Name, Scene Zone 1 and
-  the tone tuple all read back correctly, and tone writes take effect and pass
-  read-back verification. The remaining zone parameters and Push are not yet
-  confirmed on hardware.
+- Verified against a FANTOM-08 (firmware 2.3): Scene Common, the Scene Name,
+  Scene Zone and the tone tuple all read back correctly; tone selection and the
+  zone controls write, take effect on the instrument, and pass read-back
+  verification. Reverb type names are still unconfirmed, as are the drum-kit
+  bank numbers.
 - Drum-kit bank-select values are not included.
 - The ZEN-Core preset bank span is a superset and lists some empty slots.
 - Windows builds require MSVC; MinGW/MSYS2 is rejected by JUCE itself.

@@ -31,6 +31,11 @@ FANTOM-06/07/08. Source files, namespaces and build targets were renamed from
   worked checksum example (Scene Level = 74 → `F0 41 10 00 00 00 5B 12 02 00 00
   10 4A 24 F7`).
 - Kept all hardware writes limited to the FANTOM Temporary Scene.
+- Verified the port on a FANTOM-08 (firmware 2.3): Scene Common, Scene Name,
+  Scene Zone and the tone tuple read back correctly, and tone selection plus
+  the zone controls write and take effect, each confirmed by read-back.
+- Added Tools/make-tones-csv-CLAUDE.py to build the local tones.csv overlay
+  from the user's own Sound List PDF.
 
 ## v0.3.0-beta.1 — first public beta (upstream, FA-06/07/08)
 
