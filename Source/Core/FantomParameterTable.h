@@ -348,4 +348,13 @@ inline constexpr std::array<Parameter, 24> kChorus {{
     { 0x0050, 4, 12768, 52768, "Chorus Parameter 20", "-20000 - 20000" },
 }};
 
+// Documented Total Size of each block, which is what an RQ1 for the whole
+// block must ask for.
+inline constexpr std::uint32_t kSceneZoneSize = 0x49;
+inline constexpr std::uint32_t kZoneEqSize = 0x09;
+inline constexpr std::uint32_t kZoneControlSize = 0x70;
+inline constexpr std::uint32_t kSceneCommonSize = 0x96;
+inline constexpr std::uint32_t kReverbSize = 0x53;
+inline constexpr std::uint32_t kChorusSize = 0x54;
+
 } // namespace fantom0::params

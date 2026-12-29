@@ -57,6 +57,12 @@ for block in WANTED:
     lines.append('}};')
     lines.append('')
 
+lines.append('// Documented Total Size of each block, which is what an RQ1 for the whole')
+lines.append('// block must ask for.')
+for block in WANTED:
+    lines.append('inline constexpr std::uint32_t %sSize = 0x%02X;'
+                 % (IDENT[block], data['sizes'][block]))
+lines.append('')
 lines.append('} // namespace fantom0::params')
 lines.append('')
 open(out, 'w').write('\n'.join(lines))

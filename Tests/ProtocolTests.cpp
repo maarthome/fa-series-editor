@@ -1,6 +1,7 @@
 #include "Core/FantomAddresses.h"
 #include "Core/FantomMidiRouting.h"
 #include "Core/FantomParameterTable.h"
+#include "Core/FantomSceneBlocks.h"
 #include "Core/FantomToneCatalog.h"
 #include "Core/RolandFantomProtocol.h"
 
@@ -271,6 +272,71 @@ void testGeneratedParameterTable(TestRunner& tests)
                      && everyEntrySane(kZoneControl) && everyEntrySane(kZoneEq)
                      && everyEntrySane(kReverb) && everyEntrySane(kChorus),
                  "every generated parameter has a name and a valid range");
+}
+
+void testSceneBlocks(TestRunner& tests)
+{
+    using namespace fantom0::blocks;
+
+    tests.expect(blockAddress(BlockId::zone, 0) == fantom0::addresses::sceneZone(0)
+                     && blockAddress(BlockId::zone, 15) == fantom0::addresses::sceneZone(15),
+                 "zone block addresses match the hand-written ones");
+    tests.expect(blockAddress(BlockId::sceneCommon) == fantom0::addresses::kSceneCommon,
+                 "Scene Common block address is correct");
+    tests.expect(blockAddress(BlockId::reverb) == fantom0::addresses::kSceneReverb
+                     && blockAddress(BlockId::chorus) == fantom0::addresses::kSceneChorus,
+                 "effect block addresses are correct");
+    tests.expect(blockAddress(BlockId::zoneEq, 0) == Address { 0x02, 0x00, 0x20, 0x00 }
+                     && blockAddress(BlockId::zoneControl, 15) == Address { 0x02, 0x00, 0x3F, 0x00 },
+                 "Zone EQ and Zone Control blocks step one byte per zone");
+
+    tests.expect(fantom0::addresses::kSceneZoneSize.value() == fantom0::params::kSceneZoneSize,
+                 "hand-written and generated Scene Zone sizes agree");
+    tests.expect(fantom0::addresses::kSceneReverbSize.value() == fantom0::params::kReverbSize
+                     && fantom0::addresses::kSceneChorusSize.value() == fantom0::params::kChorusSize,
+                 "hand-written and generated effect block sizes agree");
+
+    // A plain byte round-trips unchanged.
+    std::array<Byte, 4> buffer {};
+    tests.expect(encodeValue(100, 1, buffer) == 1 && buffer[0] == 100,
+                 "a single-byte value encodes as itself");
+    tests.expect(decodeValue(buffer, 0, 1) == 100, "a single-byte value decodes as itself");
+
+    // Roland splits larger values four bits to a byte, most significant first.
+    // Zone Portamento Time reaches 128, which needs two nibbles.
+    buffer = {};
+    tests.expect(encodeValue(128, 2, buffer) == 2 && buffer[0] == 0x08 && buffer[1] == 0x00,
+                 "128 encodes as nibbles 08 00");
+    tests.expect(decodeValue(buffer, 0, 2) == 128, "nibbles 08 00 decode back to 128");
+
+    buffer = {};
+    static_cast<void>(encodeValue(0x7F, 2, buffer));
+    tests.expect(decodeValue(buffer, 0, 2) == 0x7F, "127 survives a two-nibble round trip");
+    tests.expect(buffer[0] == 0x07 && buffer[1] == 0x0F,
+                 "two-nibble encoding never sets a high bit");
+
+    for (const int value : { 0, 1, 15, 16, 255, 4096, 52768 }) {
+        std::array<Byte, 4> wide {};
+        const auto written = encodeValue(value, 4, wide);
+        const auto ok = written == 4 && decodeValue(wide, 0, 4) == value
+            && wide[0] < 0x10 && wide[1] < 0x10 && wide[2] < 0x10 && wide[3] < 0x10;
+        tests.expect(ok, "four-nibble values round-trip within 7-bit bytes");
+    }
+
+    // Every generated parameter must fit inside the block it belongs to.
+    const std::array<BlockId, 6> all {
+        BlockId::zone, BlockId::zoneEq, BlockId::zoneControl,
+        BlockId::sceneCommon, BlockId::reverb, BlockId::chorus
+    };
+    for (const auto id : all) {
+        const auto info = blockInfo(id);
+        bool fits = true;
+        for (const auto& parameter : info.parameters) {
+            if (parameter.offset + parameter.byteCount > info.blockSize)
+                fits = false;
+        }
+        tests.expect(fits, "every parameter fits inside its block");
+    }
 }
 
 void testFactoryToneCatalog(TestRunner& tests)
@@ -702,6 +768,7 @@ int main()
     testEnvelopeOffsetAddressesAndFrames(tests);
     testToneSelectionAddressAndFrame(tests);
     testGeneratedParameterTable(tests);
+    testSceneBlocks(tests);
     testFactoryToneCatalog(tests);
     testBase128AddressRollover(tests);
     testMidiChannelStatusRouting(tests);

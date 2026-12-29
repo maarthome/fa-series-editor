@@ -19623,5 +19623,42 @@
     "max": 52768
    }
   ]
+ },
+ "sizes": {
+  "Setup": 5,
+  "System Common": 19,
+  "System Control": 193,
+  "Master Comp": 21,
+  "Master EQ": 15,
+  "Input EQ": 15,
+  "Vocoder": 60,
+  "Drum Kit Comp": 8,
+  "Scene Common": 150,
+  "Scene Zone": 73,
+  "Zone EQ": 9,
+  "Zone Control": 112,
+  "Scene Controller": 256,
+  "Partial EQ": 27,
+  "Partial LFO": 32,
+  "Tone Common": 54,
+  "Tone PMT(Partial Mix Table)": 38,
+  "Tone Partial": 128,
+  "Tone Synth Common": 9,
+  "Tone Synth PMT": 23,
+  "Tone Synth Partial": 29,
+  "SN-A Tone Common": 57,
+  "VTW Tone Common": 48,
+  "VTW Tone Modify": 32,
+  "EXSN Tone Common": 58,
+  "Model Tone Prm": 167,
+  "Model Tone Com": 23,
+  "Drum Kit Common": 25,
+  "Drum Kit Partial": 27,
+  "Inst Common": 187,
+  "MFX": 144,
+  "Reverb": 83,
+  "Chorus": 84,
+  "VTW Overdrive": 131,
+  "VTW Rotary": 130
  }
 }

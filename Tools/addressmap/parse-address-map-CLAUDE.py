@@ -15,9 +15,12 @@ INDEX = re.compile(
     r'^\|\s*(?P<addr>(?:[0-9A-F]{2} ){3}[0-9A-F]{2})\s*\|\s*'
     r'(?P<desc>.*?)\s*\[(?P<block>[^\]]+)\]\s*\|\s*$')
 CONT = re.compile(r'^\|\s*\|\s*\|\s*(?P<text>.*?)\s*\|\s*$')
+# | 00 00 00 49 |Total Size |  - the block's documented length, which is what
+# an RQ1 for the whole block must ask for.
+TOTAL = re.compile(r'^\|\s*(?P<size>(?:[0-9A-F]{2} ){3}[0-9A-F]{2})\s*\|\s*Total Size\s*\|\s*$')
 RANGE = re.compile(r'^(?P<name>.*?)\s*\((?P<lo>-?\d+)\s*-\s*(?P<hi>-?\d+)\)\s*$')
 
-blocks, index, current = {}, [], None
+blocks, index, current, sizes = {}, [], None, {}
 pending = None
 # A "#"-marked row with no description starts a value split across several
 # nibbles; the following rows continue it and the named row ends it. Writing
@@ -78,6 +81,14 @@ for raw in body.splitlines():
             entry['name'] = desc
         pending = entry
         continue
+    m = TOTAL.match(line)
+    if m and current:
+        flush()
+        value = 0
+        for part in m.group('size').split():
+            value = value * 128 + int(part, 16)
+        sizes[current] = value
+        continue
     m = CONT.match(line)
     if m and pending is not None:
         value = m.group('text')
@@ -86,7 +97,7 @@ for raw in body.splitlines():
         continue
 flush()
 
-out = {'index': index, 'blocks': blocks}
+out = {'index': index, 'blocks': blocks, 'sizes': sizes}
 json.dump(out, open(sys.argv[2], 'w'), indent=1)
 
 total = sum(len(v) for v in blocks.values())
