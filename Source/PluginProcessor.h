@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/FantomEngines.h"
 #include "Core/FantomSceneBlocks.h"
 
 #include <juce_audio_devices/juce_audio_devices.h>
@@ -128,6 +129,10 @@ public:
     // because it is about 2 KB that only the tone pages need.
     void pullSelectedZoneTone();
     [[nodiscard]] bool selectedZoneToneLoaded() const;
+
+    // Which engine the selected zone's tone belongs to. Only Z-Core can be
+    // edited; the rest live in other temporary areas with their own layouts.
+    [[nodiscard]] fantom0::engines::ToneEngine selectedZoneEngine() const;
 
     void setSelectedZoneIndex(int zeroBasedPart);
     [[nodiscard]] int selectedZoneIndex() const noexcept;

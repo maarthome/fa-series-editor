@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "EngineNotice.h"
 
 #include "Core/FantomAddresses.h"
 
@@ -422,6 +423,11 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
     // TONE - the Temporary Z-Core Tone of the selected zone. Partial-scoped
     // blocks use the same grid with partials as rows, so the four partials of
     // a tone are compared the way sixteen zones are.
+    {
+        auto notice = std::make_unique<EngineNotice>(processor);
+        auto* raw = notice.get();
+        pages.push_back({ 4, "Engine", std::move(notice), [raw] { raw->refresh(); } });
+    }
     addRows(4, "Tone Common", Block::toneCommon, { { "Tone", { 0x10, 0x11, 0x12 } } });
     addRows(4, "Mix Table", Block::tonePmt, { { "Partial Mix Table", { 0x00, 0x01 } } });
     {
@@ -469,6 +475,8 @@ juce::Point<int> Fantom0EditorAudioProcessorEditor::activePreferredSize(
         return grid->preferredSize();
     if (auto* rows = dynamic_cast<ParameterPage*>(component))
         return rows->preferredSize();
+    if (dynamic_cast<EngineNotice*>(component) != nullptr)
+        return { 0, 0 };
     return { 0, 0 };
 }
 
@@ -489,8 +497,14 @@ void Fantom0EditorAudioProcessorEditor::setActiveTopTab(int index)
 
     // The tone blocks are about 2 KB and only these pages need them, so they
     // are read when the tab is opened rather than on every Pull.
-    if (activeTopTab == 4 && !processor.selectedZoneToneLoaded())
-        processor.pullSelectedZoneTone();
+    if (activeTopTab == 4) {
+        if (!processor.selectedZoneToneLoaded())
+            processor.pullSelectedZoneTone();
+        // Land on the notice rather than on empty grids when this zone's tone
+        // belongs to an engine the editor cannot read.
+        if (!fantom0::engines::engineIsEditable(processor.selectedZoneEngine()))
+            activeSubTab = 0;
+    }
 
     subTabButtons.clear();
     const auto indices = pageIndicesForTopTab(activeTopTab);

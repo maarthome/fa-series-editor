@@ -1,6 +1,7 @@
 #include "Core/FantomAddresses.h"
 #include "Core/FantomMidiRouting.h"
 #include "Core/FantomParameterTable.h"
+#include "Core/FantomEngines.h"
 #include "Core/FantomSceneBlocks.h"
 #include "Core/FantomToneCatalog.h"
 #include "Core/RolandFantomProtocol.h"
@@ -414,6 +415,63 @@ void testSceneBlocks(TestRunner& tests)
         if (!seen.insert(blockAddress(BlockId::tonePmt, 0).value()).second)
             distinct = false;
         tests.expect(distinct, "the 26 blocks of one tone all have different addresses");
+    }
+
+    // Which engine a zone plays, from the bank table in the MIDI
+    // implementation. Reading the wrong area shows a tone that is not sounding.
+    {
+        using namespace fantom0::engines;
+        const auto engineIs = [&tests](Byte msb, ToneEngine expected, const char* what) {
+            tests.expect(engineForBankMsb(msb) == expected, what);
+        };
+        engineIs(87, ToneEngine::zCore, "bank MSB 87 is a Z-Core tone");
+        engineIs(86, ToneEngine::drumKit, "bank MSB 86 is a drum kit");
+        engineIs(89, ToneEngine::snAcoustic, "bank MSB 89 is an SN-A tone");
+        engineIs(91, ToneEngine::toneWheel, "bank MSB 91 is a VTW tone");
+        engineIs(97, ToneEngine::model, "bank MSB 97 is a model tone");
+        engineIs(105, ToneEngine::exsn, "bank MSB 105 is an EXSN tone");
+        engineIs(93, ToneEngine::zCore, "EXZ bank MSB 93 is held as Z-Core");
+        engineIs(101, ToneEngine::zCore, "EXZ bank MSB 101 is held as Z-Core");
+        engineIs(92, ToneEngine::drumKit, "EXZ drum bank MSB 92 is a drum kit");
+        engineIs(0, ToneEngine::unknown, "an unlisted bank MSB is unknown");
+
+        tests.expect(engineIsEditable(ToneEngine::zCore),
+                     "Z-Core is the engine this editor can edit");
+        tests.expect(!engineIsEditable(ToneEngine::snAcoustic)
+                         && !engineIsEditable(ToneEngine::toneWheel)
+                         && !engineIsEditable(ToneEngine::unknown),
+                     "the other engines are not edited as if they were Z-Core");
+
+        // Temporary areas, from the Parameter Address Map's index.
+        tests.expect(temporaryToneAddress(ToneEngine::zCore, 0)
+                         == Address { 0x02, 0x10, 0x00, 0x00 },
+                     "zone 1 Z-Core tone is at 02 10 00 00");
+        tests.expect(temporaryToneAddress(ToneEngine::zCore, 15)
+                         == Address { 0x02, 0x1F, 0x00, 0x00 },
+                     "zone 16 Z-Core tone is at 02 1F 00 00");
+        tests.expect(temporaryToneAddress(ToneEngine::snAcoustic, 0)
+                         == Address { 0x04, 0x00, 0x00, 0x00 },
+                     "zone 1 SN-A tone is at 04 00 00 00");
+        tests.expect(temporaryToneAddress(ToneEngine::snAcoustic, 15)
+                         == Address { 0x04, 0x0F, 0x00, 0x00 },
+                     "zone 16 SN-A tone is at 04 0F 00 00");
+        // The drum kit stride is two, not one.
+        tests.expect(temporaryToneAddress(ToneEngine::drumKit, 1)
+                         == Address { 0x02, 0x32, 0x00, 0x00 },
+                     "zone 2 drum kit is at 02 32 00 00");
+        tests.expect(temporaryToneAddress(ToneEngine::drumKit, 15)
+                         == Address { 0x02, 0x4E, 0x00, 0x00 },
+                     "zone 16 drum kit is at 02 4E 00 00");
+        // The organ is one instrument, not one per zone.
+        tests.expect(temporaryToneAddress(ToneEngine::toneWheel, 0)
+                         == temporaryToneAddress(ToneEngine::toneWheel, 9),
+                     "the VTW organ is the same address for every zone");
+        tests.expect(temporaryToneAddress(ToneEngine::exsn, 15)
+                         == Address { 0x05, 0x0F, 0x00, 0x00 },
+                     "zone 16 EXSN tone is at 05 0F 00 00");
+        tests.expect(temporaryToneAddress(ToneEngine::model, 15)
+                         == Address { 0x05, 0x2F, 0x00, 0x00 },
+                     "zone 16 model tone is at 05 2F 00 00");
     }
 }
 

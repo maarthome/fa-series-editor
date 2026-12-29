@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 
 #include "Core/FantomAddresses.h"
+#include "Core/FantomEngines.h"
 #include "Core/FantomSceneBlocks.h"
 #include "Core/FantomMidiRouting.h"
 #include "Core/RolandFantomProtocol.h"
@@ -1173,6 +1174,13 @@ public:
         if (!transport.isConnected())
             return;
 
+        // A zone playing an SN-A, VTW, EXSN, Model or drum tone keeps it in a
+        // different temporary area with a different layout. Reading Z-Core for
+        // it would return a tone the player cannot hear, so don't.
+        const auto engine = engineOfSelectedZoneLocked();
+        if (!fantom0::engines::engineIsEditable(engine))
+            return;
+
         using namespace fantom0::blocks;
         const auto zone = selectedPart;
         retargetToneCache(zone);
@@ -1198,6 +1206,25 @@ public:
 
         if (!transport.enqueueSysExBatch(requests))
             setError("Could not queue the tone read");
+    }
+
+    // Caller already holds metadataLock.
+    [[nodiscard]] fantom0::engines::ToneEngine engineOfSelectedZoneLocked() const
+    {
+        const auto* cache = cacheFor(fantom0::blocks::BlockId::zone, selectedPart);
+        if (cache == nullptr || !cache->valid)
+            return fantom0::engines::ToneEngine::unknown;
+        const auto offset = static_cast<std::size_t>(
+            fantom0::addresses::kZoneToneBankMsbOffset.value());
+        if (offset >= cache->data.size())
+            return fantom0::engines::ToneEngine::unknown;
+        return fantom0::engines::engineForBankMsb(cache->data[offset]);
+    }
+
+    [[nodiscard]] fantom0::engines::ToneEngine selectedEngine() const
+    {
+        const juce::ScopedLock metadataGuard(metadataLock);
+        return engineOfSelectedZoneLocked();
     }
 
     [[nodiscard]] bool selectedToneLoaded() const
@@ -1759,6 +1786,11 @@ void Fantom0EditorAudioProcessor::pullSelectedZoneTone() { impl_->pullSelectedTo
 bool Fantom0EditorAudioProcessor::selectedZoneToneLoaded() const
 {
     return impl_->selectedToneLoaded();
+}
+
+fantom0::engines::ToneEngine Fantom0EditorAudioProcessor::selectedZoneEngine() const
+{
+    return impl_->selectedEngine();
 }
 
 bool Fantom0EditorAudioProcessor::sceneBlockValid(
