@@ -460,25 +460,43 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
     });
 
     // EFFECTS
-    addRows(kScene, "Reverb", Block::reverb, { { "Reverb", { 0x00, 0x01, 0x02 } } });
-    addRows(kScene, "Chorus", Block::chorus, { { "Chorus", { 0x00, 0x01, 0x02, 0x03 } } });
+    // One screen: a scene has one reverb and one chorus, and they are set
+    // against each other.
+    addRows(kScene, "Scene effects", Block::reverb, {
+        { "Reverb", { 0x00, 0x01, 0x02 } },
+        { "Chorus", { 0x00, 0x01, 0x02, 0x03 }, Block::chorus }
+    });
 
-    // ZONE CONTROL - this block's 72 parameters are chunked rather than
-    // hand-grouped, so everything in it is reachable right away.
+    // ZONE CONTROL, grouped the way the panel is: the eight knobs on one
+    // page and the eight sliders on another, rather than seven numbered
+    // slices of one address range.
     {
-        const auto info = fantom0::blocks::blockInfo(Block::zoneControl);
-        constexpr int perPage = 11;
-        int pageNumber = 1;
-        std::vector<Column> columns;
-        for (const auto& parameter : info.parameters) {
-            columns.push_back({ Block::zoneControl, parameter.offset, {}, 92 });
-            if (static_cast<int>(columns.size()) == perPage) {
-                addGrid(kScene, "Zone control " + juce::String(pageNumber++), std::move(columns));
-                columns.clear();
-            }
-        }
-        if (!columns.empty())
-            addGrid(kScene, "Zone control " + juce::String(pageNumber), std::move(columns));
+        const auto range = [](std::uint32_t first, std::uint32_t count) {
+            std::vector<Column> columns;
+            for (std::uint32_t step = 0; step < count; ++step)
+                columns.push_back({ Block::zoneControl, first + step, {}, 94 });
+            return columns;
+        };
+        const auto pick = [](std::initializer_list<std::uint32_t> offsets) {
+            std::vector<Column> columns;
+            for (const auto offset : offsets)
+                columns.push_back({ Block::zoneControl, offset, {}, 102 });
+            return columns;
+        };
+
+        addGrid(kScene, "Knobs 1-8", range(0x14, 8));
+        addGrid(kScene, "Sliders 1-8", range(0x1C, 8));
+        addGrid(kScene, "Controllers",
+                pick({ 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x2C, 0x2D, 0x2E, 0x2F }));
+        addGrid(kScene, "Zone switches", pick({ 0x00, 0x01, 0x02, 0x08, 0x09 }));
+        addGrid(kScene, "Key and velocity", pick({ 0x04, 0x05, 0x06, 0x07 }));
+        addGrid(kScene, "External MIDI",
+                pick({ 0x33, 0x34, 0x35, 0x37, 0x39, 0x3B, 0x3D, 0x3F, 0x40, 0x41 }));
+        addGrid(kScene, "External offsets",
+                pick({ 0x42, 0x43, 0x45, 0x47, 0x49, 0x4B, 0x4D, 0x4F, 0x50, 0x52, 0x54 }));
+        // The sixteen ASCII bytes of the external zone's name. A text field
+        // would be better; until then they stay reachable rather than lost.
+        addGrid(kScene, "External name", range(0x5C, 16));
     }
 
     // TONE - the Temporary Z-Core Tone of the selected zone. Partial-scoped
@@ -783,30 +801,6 @@ void Fantom0EditorAudioProcessorEditor::resized()
     reverbTypeCombo.setBounds(actionRow.removeFromLeft(92).reduced(0, 5));
     panicButton.setBounds(actionRow.removeFromRight(85).reduced(0, 4));
 
-    area.removeFromTop(8);
-    // Choosing which tone a zone plays is a zone-level act, so the browser
-    // lives in the ZONE scope rather than taking 108px from every screen.
-    const auto showToneBrowser = activeTopTab == 1;
-    tonePanel = showToneBrowser ? area.removeFromTop(108) : juce::Rectangle<int>();
-    auto tone = tonePanel.reduced(12);
-    tone.removeFromTop(25);
-    auto currentToneRow = tone.removeFromTop(24);
-    tonePreviousButton.setBounds(currentToneRow.removeFromLeft(34));
-    currentToneRow.removeFromLeft(6);
-    tonePositionLabel.setBounds(currentToneRow.removeFromRight(70));
-    currentToneRow.removeFromRight(6);
-    toneNextButton.setBounds(currentToneRow.removeFromRight(34));
-    currentToneRow.removeFromRight(6);
-    currentToneLabel.setBounds(currentToneRow);
-    tone.removeFromTop(3);
-    auto toneRow = tone.removeFromTop(32);
-    toneGroupCombo.setBounds(toneRow.removeFromLeft(155));
-    toneRow.removeFromLeft(8);
-    toneSearchEditor.setBounds(toneRow.removeFromLeft(225));
-    toneRow.removeFromLeft(8);
-    toneLoadButton.setBounds(toneRow.removeFromRight(110));
-    toneRow.removeFromRight(8);
-    toneResultCombo.setBounds(toneRow);
 
     area.removeFromTop(8);
     // Two strips: the area, then the page within it.
@@ -839,6 +833,32 @@ void Fantom0EditorAudioProcessorEditor::resized()
                                        width, kSubTabRowHeight }.reduced(1, 1));
         }
     }
+
+    // The tone browser belongs with the zone's other parameters, so it sits
+    // below the tabs in the content area rather than above them.
+    const auto showToneBrowser = activeTopTab == 1;
+    if (showToneBrowser)
+        area.removeFromTop(8);
+    tonePanel = showToneBrowser ? area.removeFromTop(108) : juce::Rectangle<int>();
+    auto tone = tonePanel.reduced(12);
+    tone.removeFromTop(25);
+    auto currentToneRow = tone.removeFromTop(24);
+    tonePreviousButton.setBounds(currentToneRow.removeFromLeft(34));
+    currentToneRow.removeFromLeft(6);
+    tonePositionLabel.setBounds(currentToneRow.removeFromRight(70));
+    currentToneRow.removeFromRight(6);
+    toneNextButton.setBounds(currentToneRow.removeFromRight(34));
+    currentToneRow.removeFromRight(6);
+    currentToneLabel.setBounds(currentToneRow);
+    tone.removeFromTop(3);
+    auto toneRow = tone.removeFromTop(32);
+    toneGroupCombo.setBounds(toneRow.removeFromLeft(155));
+    toneRow.removeFromLeft(8);
+    toneSearchEditor.setBounds(toneRow.removeFromLeft(225));
+    toneRow.removeFromLeft(8);
+    toneLoadButton.setBounds(toneRow.removeFromRight(110));
+    toneRow.removeFromRight(8);
+    toneResultCombo.setBounds(toneRow);
 
     // Sixteen rows need about 530px. The log keeps a readable minimum and the
     // grid takes the rest, so a default-size window shows the whole scene.

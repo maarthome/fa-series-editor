@@ -67,12 +67,12 @@ ParameterPage::ParameterPage(Fantom0EditorAudioProcessor& processorIn,
                              std::vector<Group> groups)
     : processor(processorIn), block(blockIn)
 {
-    const auto info = fantom0::blocks::blockInfo(block);
-
     for (auto& group : groups) {
         Section section;
         section.title = group.title;
 
+        const auto groupBlock = group.block.value_or(block);
+        const auto info = fantom0::blocks::blockInfo(groupBlock);
         for (const auto offset : group.offsets) {
             const auto found = std::find_if(
                 info.parameters.begin(), info.parameters.end(),
@@ -80,7 +80,7 @@ ParameterPage::ParameterPage(Fantom0EditorAudioProcessor& processorIn,
                     return candidate.offset == offset;
                 });
             if (found != info.parameters.end())
-                buildRow(section, *found);
+                buildRow(section, *found, groupBlock);
         }
 
         if (!section.rows.empty())
@@ -92,10 +92,12 @@ ParameterPage::ParameterPage(Fantom0EditorAudioProcessor& processorIn,
 
 ParameterPage::~ParameterPage() = default;
 
-void ParameterPage::buildRow(Section& section, const fantom0::params::Parameter& parameter)
+void ParameterPage::buildRow(Section& section, const fantom0::params::Parameter& parameter,
+                             fantom0::blocks::BlockId rowBlock)
 {
     auto row = std::make_unique<Row>();
     row->parameter = &parameter;
+    row->block = rowBlock;
 
     auto title = juce::String(std::string(parameter.name));
     // The CC or RPN number in brackets is useful but not worth the width.
@@ -152,7 +154,7 @@ void ParameterPage::buildRow(Section& section, const fantom0::params::Parameter&
 
 void ParameterPage::writeRow(const Row& row, int rawValue)
 {
-    processor.writeSceneParameter(block, processor.selectedZoneIndex(),
+    processor.writeSceneParameter(row.block, processor.selectedZoneIndex(),
                                   row.parameter->offset, row.parameter->byteCount,
                                   rawValue);
 }
@@ -160,15 +162,15 @@ void ParameterPage::writeRow(const Row& row, int rawValue)
 void ParameterPage::refresh()
 {
     const auto zone = processor.selectedZoneIndex();
-    const auto valid = processor.sceneBlockValid(block, zone);
 
     // Setting a control fires its callback, which would write the value we
     // just read straight back to the instrument.
     loading = true;
     for (auto& section : sections) {
         for (auto& row : section.rows) {
+            const auto valid = processor.sceneBlockValid(row->block, zone);
             const auto value = processor.sceneParameterValue(
-                block, zone, row->parameter->offset, row->parameter->byteCount);
+                row->block, zone, row->parameter->offset, row->parameter->byteCount);
 
             if (row->usesCombo) {
                 const auto item = value - row->parameter->minimum + 1;
