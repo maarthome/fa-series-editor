@@ -113,11 +113,21 @@ public:
     // Deep Scene parameters: everything in the generated table that is not an
     // automatable plug-in parameter. Values are read from the raw block bytes
     // the instrument returned, and written straight to the Temporary Scene.
-    [[nodiscard]] bool sceneBlockValid(fantom0::blocks::BlockId block, int zone) const;
+    // partial selects one of a tone's four partials and is ignored by blocks
+    // that are not partial-scoped.
+    [[nodiscard]] bool sceneBlockValid(fantom0::blocks::BlockId block, int zone,
+                                       int partial = 0) const;
     [[nodiscard]] int sceneParameterValue(fantom0::blocks::BlockId block, int zone,
-                                          std::uint32_t offset, std::uint8_t byteCount) const;
+                                          std::uint32_t offset, std::uint8_t byteCount,
+                                          int partial = 0) const;
     bool writeSceneParameter(fantom0::blocks::BlockId block, int zone,
-                             std::uint32_t offset, std::uint8_t byteCount, int value);
+                             std::uint32_t offset, std::uint8_t byteCount, int value,
+                             int partial = 0);
+
+    // Reads the selected zone's whole Temporary Tone. Separate from Pull
+    // because it is about 2 KB that only the tone pages need.
+    void pullSelectedZoneTone();
+    [[nodiscard]] bool selectedZoneToneLoaded() const;
 
     void setSelectedZoneIndex(int zeroBasedPart);
     [[nodiscard]] int selectedZoneIndex() const noexcept;

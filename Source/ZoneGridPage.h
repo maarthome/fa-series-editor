@@ -18,6 +18,10 @@
 */
 class ZoneGridPage final : public juce::Component {
 public:
+    /** What a row stands for. Partials use the same grid: a tone has four,
+        and they are edited against each other exactly as zones are. */
+    enum class RowMode { zones, partials };
+
     struct Column final {
         fantom0::blocks::BlockId block {};
         std::uint32_t offset {};
@@ -25,7 +29,8 @@ public:
         int width { 86 };
     };
 
-    ZoneGridPage(Fantom0EditorAudioProcessor& processor, std::vector<Column> columns);
+    ZoneGridPage(Fantom0EditorAudioProcessor& processor, std::vector<Column> columns,
+                 RowMode rowMode = RowMode::zones);
     ~ZoneGridPage() override;
 
     void refresh();
@@ -37,20 +42,24 @@ private:
     struct Cell final {
         const fantom0::params::Parameter* parameter {};
         fantom0::blocks::BlockId block {};
-        int zone {};
+        int row {};
         juce::Slider slider;
         juce::ComboBox combo;
         bool usesCombo {};
         int displayShift {};
     };
 
-    void buildCell(const Column& column, int zone);
+    void buildCell(const Column& column, int row);
+    [[nodiscard]] int zoneFor(int row) const;
+    [[nodiscard]] int partialFor(int row) const noexcept;
 
     Fantom0EditorAudioProcessor& processor;
+    RowMode rowMode { RowMode::zones };
+    int rowCount { 16 };
     std::vector<Column> columns;
     std::vector<juce::String> headings;
     std::vector<std::unique_ptr<Cell>> cells;
-    std::array<juce::Label, 16> zoneLabels;
+    std::array<juce::Label, 16> rowLabels;
     bool loading {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ZoneGridPage)

@@ -41,7 +41,9 @@ constexpr auto kZoneSwitchMaskProperty = "zoneSwitchMask";
 constexpr auto kStateSchemaProperty = "stateSchemaVersion";
 constexpr int kCurrentStateSchema = 3;
 constexpr double kIdentityTimeoutMs = 2500.0;
-constexpr double kPullTimeoutMs = 4000.0;
+// A Pull now reads every zone of the Scene, so the window has to cover
+// about fifty request/reply round trips rather than three.
+constexpr double kPullTimeoutMs = 12000.0;
 constexpr double kPushTimeoutMs = 6000.0;
 
 thread_local bool suppressParameterWritesOnThisThread = false;
@@ -518,16 +520,36 @@ public:
 
         // The deeper pages read from these. They do not gate Pull completion,
         // which still keys off the Zone block exactly as before.
+        //
+        // The zone grid shows all sixteen zones at once, so a Pull that read
+        // only the selected zone would leave fifteen rows blank. Every
+        // zone-scoped block is read for every zone; it costs about 3 KB of
+        // SysEx and makes the grid show the whole Scene.
         {
             using namespace fantom0::blocks;
-            const std::array<BlockId, 4> extra {
-                BlockId::zoneEq, BlockId::zoneControl, BlockId::sceneCommon, BlockId::chorus
+            const std::array<BlockId, 3> perZone {
+                BlockId::zone, BlockId::zoneEq, BlockId::zoneControl
             };
-            for (const auto id : extra) {
+            for (const auto id : perZone) {
+                const auto info = blockInfo(id);
+                const auto size = fantom0::protocol::Address::fromValue(info.blockSize);
+                for (int index = 0; index < 16; ++index) {
+                    // The selected zone's Zone block is already requested above.
+                    if (id == BlockId::zone && index == zone)
+                        continue;
+                    requests.push_back(makeMidiMessage(fantom0::protocol::buildRq1(
+                        requestDeviceId(),
+                        blockAddress(id, static_cast<std::size_t>(index)),
+                        size)));
+                }
+            }
+
+            const std::array<BlockId, 2> sceneWide { BlockId::sceneCommon, BlockId::chorus };
+            for (const auto id : sceneWide) {
                 const auto info = blockInfo(id);
                 requests.push_back(makeMidiMessage(fantom0::protocol::buildRq1(
                     requestDeviceId(),
-                    blockAddress(id, static_cast<std::size_t>(zone)),
+                    blockAddress(id),
                     fantom0::protocol::Address::fromValue(info.blockSize))));
             }
         }
@@ -772,6 +794,7 @@ public:
         const auto nextPart = juce::jlimit(0, 15, zone);
         midiTargetPart.store(nextPart, std::memory_order_release);
         selectedPart = nextPart;
+        retargetToneCache(nextPart);
         notifyStatus();
     }
 
@@ -1141,10 +1164,55 @@ private:
     }
 
 public:
-    [[nodiscard]] BlockCache* cacheFor(fantom0::blocks::BlockId id, int zone) noexcept
+    // Reads the whole Temporary Z-Core Tone of the selected zone: Tone Common,
+    // the Partial Mix Table, and six blocks for each of the four partials.
+    // Kept apart from Pull so the common path stays short.
+    void pullSelectedTone()
+    {
+        const juce::ScopedLock metadataGuard(metadataLock);
+        if (!transport.isConnected())
+            return;
+
+        using namespace fantom0::blocks;
+        const auto zone = selectedPart;
+        retargetToneCache(zone);
+
+        std::vector<juce::MidiMessage> requests;
+        const auto request = [&](BlockId id, int partial) {
+            const auto info = blockInfo(id);
+            requests.push_back(makeMidiMessage(fantom0::protocol::buildRq1(
+                requestDeviceId(),
+                blockAddress(id, static_cast<std::size_t>(zone),
+                             static_cast<std::size_t>(partial)),
+                fantom0::protocol::Address::fromValue(info.blockSize))));
+        };
+
+        request(BlockId::toneCommon, 0);
+        request(BlockId::tonePmt, 0);
+        for (int partial = 0; partial < kPartialCount; ++partial) {
+            for (const auto id : { BlockId::tonePartial, BlockId::pitchEnv,
+                                   BlockId::filterEnv, BlockId::ampEnv,
+                                   BlockId::partialLfo, BlockId::partialEq })
+                request(id, partial);
+        }
+
+        if (!transport.enqueueSysExBatch(requests))
+            setError("Could not queue the tone read");
+    }
+
+    [[nodiscard]] bool selectedToneLoaded() const
+    {
+        const juce::ScopedLock metadataGuard(metadataLock);
+        return toneCacheZone == selectedPart && toneCommonCache.valid;
+    }
+
+    [[nodiscard]] BlockCache* cacheFor(fantom0::blocks::BlockId id, int zone,
+                                       int partial = 0) noexcept
     {
         using fantom0::blocks::BlockId;
         const auto index = static_cast<std::size_t>(juce::jlimit(0, 15, zone));
+        const auto part = static_cast<std::size_t>(
+            juce::jlimit(0, fantom0::blocks::kPartialCount - 1, partial));
         switch (id) {
         case BlockId::zone: return &zoneCache[index];
         case BlockId::zoneEq: return &zoneEqCache[index];
@@ -1152,55 +1220,111 @@ public:
         case BlockId::sceneCommon: return &sceneCommonCache;
         case BlockId::reverb: return &reverbCache;
         case BlockId::chorus: return &chorusCache;
+        // Tone blocks exist for one zone at a time; asking for another zone's
+        // tone must miss rather than return the wrong zone's bytes.
+        case BlockId::toneCommon:
+            return static_cast<int>(index) == toneCacheZone ? &toneCommonCache : nullptr;
+        case BlockId::tonePmt:
+            return static_cast<int>(index) == toneCacheZone ? &tonePmtCache : nullptr;
+        case BlockId::tonePartial:
+            return static_cast<int>(index) == toneCacheZone ? &tonePartialCache[part] : nullptr;
+        case BlockId::pitchEnv:
+            return static_cast<int>(index) == toneCacheZone ? &pitchEnvCache[part] : nullptr;
+        case BlockId::filterEnv:
+            return static_cast<int>(index) == toneCacheZone ? &filterEnvCache[part] : nullptr;
+        case BlockId::ampEnv:
+            return static_cast<int>(index) == toneCacheZone ? &ampEnvCache[part] : nullptr;
+        case BlockId::partialLfo:
+            return static_cast<int>(index) == toneCacheZone ? &partialLfoCache[part] : nullptr;
+        case BlockId::partialEq:
+            return static_cast<int>(index) == toneCacheZone ? &partialEqCache[part] : nullptr;
         }
         return nullptr;
     }
 
-    [[nodiscard]] const BlockCache* cacheFor(fantom0::blocks::BlockId id, int zone) const noexcept
+    [[nodiscard]] const BlockCache* cacheFor(fantom0::blocks::BlockId id, int zone,
+                                             int partial = 0) const noexcept
     {
-        return const_cast<Impl*>(this)->cacheFor(id, zone);
+        return const_cast<Impl*>(this)->cacheFor(id, zone, partial);
+    }
+
+    // Every block of the Temporary Scene and of one zone's Temporary Tone.
+    [[nodiscard]] static std::span<const fantom0::blocks::BlockId> allBlockIds() noexcept
+    {
+        using fantom0::blocks::BlockId;
+        static constexpr std::array<BlockId, 14> ids {
+            BlockId::zone, BlockId::zoneEq, BlockId::zoneControl,
+            BlockId::sceneCommon, BlockId::reverb, BlockId::chorus,
+            BlockId::toneCommon, BlockId::tonePmt, BlockId::tonePartial,
+            BlockId::pitchEnv, BlockId::filterEnv, BlockId::ampEnv,
+            BlockId::partialLfo, BlockId::partialEq
+        };
+        return ids;
+    }
+
+    // Points the tone caches at a zone, discarding another zone's tone.
+    void retargetToneCache(int zone)
+    {
+        if (toneCacheZone == zone)
+            return;
+        toneCacheZone = zone;
+        const auto clear = [](BlockCache& cache) { cache.data.clear(); cache.valid = false; };
+        clear(toneCommonCache);
+        clear(tonePmtCache);
+        for (int partial = 0; partial < fantom0::blocks::kPartialCount; ++partial) {
+            const auto index = static_cast<std::size_t>(partial);
+            clear(tonePartialCache[index]);
+            clear(pitchEnvCache[index]);
+            clear(filterEnvCache[index]);
+            clear(ampEnvCache[index]);
+            clear(partialLfoCache[index]);
+            clear(partialEqCache[index]);
+        }
     }
 
     // Stores a DT1 that covers a whole block. Returns true when it matched one.
     bool cacheBlockFromDt1(const Dt1Message& message)
     {
         using namespace fantom0::blocks;
-        const std::array<BlockId, 6> all {
-            BlockId::zone, BlockId::zoneEq, BlockId::zoneControl,
-            BlockId::sceneCommon, BlockId::reverb, BlockId::chorus
-        };
 
-        for (const auto id : all) {
+        for (const auto id : allBlockIds()) {
             const auto info = blockInfo(id);
-            const auto zoneCount = info.perZone ? 16 : 1;
+            const auto zoneCount = info.perZone() ? 16 : 1;
+            const auto partialCount = info.scope == Scope::partial ? kPartialCount : 1;
             for (int zone = 0; zone < zoneCount; ++zone) {
-                if (message.address != blockAddress(id, static_cast<std::size_t>(zone)))
-                    continue;
-                // A short reply is a different block that happens to share an
-                // address, or a truncated read: neither should be cached.
-                if (message.data.size() < info.blockSize)
-                    return false;
-                auto* cache = cacheFor(id, zone);
-                if (cache == nullptr)
-                    return false;
-                cache->data = message.data;
-                cache->valid = true;
-                return true;
+                for (int partial = 0; partial < partialCount; ++partial) {
+                    if (message.address != blockAddress(id,
+                                                        static_cast<std::size_t>(zone),
+                                                        static_cast<std::size_t>(partial)))
+                        continue;
+                    // A short reply is a different block that happens to share
+                    // an address, or a truncated read: cache neither.
+                    if (message.data.size() < info.blockSize)
+                        return false;
+                    auto* cache = cacheFor(id, zone, partial);
+                    if (cache == nullptr)
+                        return false;
+                    cache->data = message.data;
+                    cache->valid = true;
+                    return true;
+                }
             }
         }
         return false;
     }
 
-    [[nodiscard]] bool sceneBlockValid(fantom0::blocks::BlockId id, int zone) const noexcept
+    [[nodiscard]] bool sceneBlockValid(fantom0::blocks::BlockId id, int zone,
+                                       int partial = 0) const noexcept
     {
-        const auto* cache = cacheFor(id, zone);
+        const auto* cache = cacheFor(id, zone, partial);
         return cache != nullptr && cache->valid;
     }
 
     [[nodiscard]] int sceneParameterValue(fantom0::blocks::BlockId id, int zone,
-                                          std::uint32_t offset, std::uint8_t byteCount) const
+                                          std::uint32_t offset, std::uint8_t byteCount,
+                                          int partial = 0) const
     {
-        const auto* cache = cacheFor(id, zone);
+        const auto* cache = cacheFor(id, zone, partial);
         if (cache == nullptr || !cache->valid)
             return 0;
         return fantom0::blocks::decodeValue(cache->data, offset, byteCount);
@@ -1210,13 +1334,14 @@ public:
     // read-back here: this is the live-edit path, the same contract as Live
     // Write on the automatable parameters.
     bool writeSceneParameter(fantom0::blocks::BlockId id, int zone,
-                             std::uint32_t offset, std::uint8_t byteCount, int value)
+                             std::uint32_t offset, std::uint8_t byteCount, int value,
+                             int partial = 0)
     {
         const juce::ScopedLock metadataGuard(metadataLock);
         if (!transport.isConnected() || !currentIdentity)
             return false;
 
-        auto* cache = cacheFor(id, zone);
+        auto* cache = cacheFor(id, zone, partial);
         if (cache == nullptr || !cache->valid)
             return false;
 
@@ -1227,7 +1352,11 @@ public:
             return false;
 
         const auto address = fantom0::blocks::blockAddress(
-            id, static_cast<std::size_t>(juce::jlimit(0, 15, zone))).advancedBy(offset);
+            id,
+            static_cast<std::size_t>(juce::jlimit(0, 15, zone)),
+            static_cast<std::size_t>(
+                juce::jlimit(0, fantom0::blocks::kPartialCount - 1, partial)))
+            .advancedBy(offset);
         if (!sendFrame(fantom0::protocol::buildDt1(
                 currentIdentity->deviceId, address,
                 std::span<const Byte>(encoded.data(), written))))
@@ -1468,6 +1597,18 @@ private:
     BlockCache sceneCommonCache;
     BlockCache reverbCache;
     BlockCache chorusCache;
+    // Tone blocks are held for the selected zone only. A Scene holds sixteen
+    // whole tones; caching them all would be megabytes of SysEx for pages that
+    // only ever show one zone's tone at a time.
+    int toneCacheZone { -1 };
+    BlockCache toneCommonCache;
+    BlockCache tonePmtCache;
+    std::array<BlockCache, fantom0::blocks::kPartialCount> tonePartialCache;
+    std::array<BlockCache, fantom0::blocks::kPartialCount> pitchEnvCache;
+    std::array<BlockCache, fantom0::blocks::kPartialCount> filterEnvCache;
+    std::array<BlockCache, fantom0::blocks::kPartialCount> ampEnvCache;
+    std::array<BlockCache, fantom0::blocks::kPartialCount> partialLfoCache;
+    std::array<BlockCache, fantom0::blocks::kPartialCount> partialEqCache;
 
     std::optional<IdentityReply> currentIdentity;
     bool identityFromSceneRead {};
@@ -1613,24 +1754,31 @@ bool Fantom0EditorAudioProcessor::selectToneForSelectedPart(int msb, int lsb, in
 }
 void Fantom0EditorAudioProcessor::panic() { impl_->sendPanic(); }
 
-bool Fantom0EditorAudioProcessor::sceneBlockValid(
-    fantom0::blocks::BlockId block, int zone) const
+void Fantom0EditorAudioProcessor::pullSelectedZoneTone() { impl_->pullSelectedTone(); }
+
+bool Fantom0EditorAudioProcessor::selectedZoneToneLoaded() const
 {
-    return impl_->sceneBlockValid(block, zone);
+    return impl_->selectedToneLoaded();
+}
+
+bool Fantom0EditorAudioProcessor::sceneBlockValid(
+    fantom0::blocks::BlockId block, int zone, int partial) const
+{
+    return impl_->sceneBlockValid(block, zone, partial);
 }
 
 int Fantom0EditorAudioProcessor::sceneParameterValue(
     fantom0::blocks::BlockId block, int zone,
-    std::uint32_t offset, std::uint8_t byteCount) const
+    std::uint32_t offset, std::uint8_t byteCount, int partial) const
 {
-    return impl_->sceneParameterValue(block, zone, offset, byteCount);
+    return impl_->sceneParameterValue(block, zone, offset, byteCount, partial);
 }
 
 bool Fantom0EditorAudioProcessor::writeSceneParameter(
     fantom0::blocks::BlockId block, int zone,
-    std::uint32_t offset, std::uint8_t byteCount, int value)
+    std::uint32_t offset, std::uint8_t byteCount, int value, int partial)
 {
-    return impl_->writeSceneParameter(block, zone, offset, byteCount, value);
+    return impl_->writeSceneParameter(block, zone, offset, byteCount, value, partial);
 }
 
 void Fantom0EditorAudioProcessor::setSelectedZoneIndex(int zone) { impl_->setSelectedPart(zone); }

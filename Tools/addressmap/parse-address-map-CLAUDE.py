@@ -5,7 +5,7 @@ text = open(sys.argv[1], encoding='utf-8').read()
 start = text.index('5. Parameter Address Map')
 body = text[start:]
 
-BLOCK = re.compile(r'^\* \[([^\]]+)\]\s*$')
+BLOCK = re.compile(r'^\* \[([^\]]+)\](?:\s*/\s*\[[^\]]+\])*\s*$')
 # | 00 11 | 0aaa aaaa | Zone Cutoff Offset (CC#74) (0 - 127) |
 LEAF = re.compile(
     r'^\|(?P<nib>#?)\s*(?P<off>(?:[0-9A-F]{2} )+[0-9A-F]{2})\s*\|\s*'

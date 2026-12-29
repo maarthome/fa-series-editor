@@ -9758,7 +9758,9 @@
     "name": "Step Curve",
     "min": 0,
     "max": 36
-   },
+   }
+  ],
+  "Partial Pitch Env": [
    {
     "offset": "00 00",
     "bits": "0000 bbbb",
@@ -9926,7 +9928,9 @@
     "name": "Pitch Env Velocity Curve",
     "min": 0,
     "max": 7
-   },
+   }
+  ],
+  "Partial Filter Env": [
    {
     "offset": "00 00",
     "bits": "0aaa aaaa",
@@ -10094,7 +10098,9 @@
     "name": "TVF Env Level4",
     "min": 0,
     "max": 1023
-   },
+   }
+  ],
+  "Partial Amp Env": [
    {
     "offset": "00 00",
     "bits": "0000 bbbb",
@@ -19639,7 +19645,10 @@
   "Zone Control": 112,
   "Scene Controller": 256,
   "Partial EQ": 27,
-  "Partial LFO": 32,
+  "Partial LFO": 158,
+  "Partial Pitch Env": 45,
+  "Partial Filter Env": 44,
+  "Partial Amp Env": 32,
   "Tone Common": 54,
   "Tone PMT(Partial Mix Table)": 38,
   "Tone Partial": 128,

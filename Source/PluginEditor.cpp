@@ -320,7 +320,7 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
     using Group = ParameterPage::Group;
 
     const std::array<const char*, kTopTabCount> topNames {
-        "COMMON", "ZONES", "EFFECTS", "ZONE CONTROL", "SELECTED ZONE"
+        "COMMON", "ZONES", "EFFECTS", "ZONE CONTROL", "TONE", "SELECTED ZONE"
     };
     for (int index = 0; index < kTopTabCount; ++index) {
         auto& button = topTabButtons[static_cast<std::size_t>(index)];
@@ -329,8 +329,9 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
         addAndMakeVisible(button);
     }
 
-    const auto addGrid = [this](int topTab, juce::String name, std::vector<Column> columns) {
-        auto grid = std::make_unique<ZoneGridPage>(processor, std::move(columns));
+    const auto addGrid = [this](int topTab, juce::String name, std::vector<Column> columns,
+                                ZoneGridPage::RowMode rowMode = ZoneGridPage::RowMode::zones) {
+        auto grid = std::make_unique<ZoneGridPage>(processor, std::move(columns), rowMode);
         auto* raw = grid.get();
         addChildComponent(grid.get());
         pages.push_back({ topTab, std::move(name), std::move(grid), [raw] { raw->refresh(); } });
@@ -412,8 +413,46 @@ void Fantom0EditorAudioProcessorEditor::buildPages()
             addGrid(3, "Page " + juce::String(pageNumber), std::move(columns));
     }
 
+    // TONE - the Temporary Z-Core Tone of the selected zone. Partial-scoped
+    // blocks use the same grid with partials as rows, so the four partials of
+    // a tone are compared the way sixteen zones are.
+    addRows(4, "Tone Common", Block::toneCommon, { { "Tone", { 0x10, 0x11, 0x12 } } });
+    addRows(4, "Mix Table", Block::tonePmt, { { "Partial Mix Table", { 0x00, 0x01 } } });
+    {
+        const auto addPartialPages = [&](Block block, const juce::String& prefix,
+                                         int perPage) {
+            const auto info = fantom0::blocks::blockInfo(block);
+            int pageNumber = 1;
+            std::vector<Column> columns;
+            const auto flush = [&] {
+                if (columns.empty())
+                    return;
+                const auto name = pageNumber == 1 && static_cast<int>(info.parameters.size())
+                                      <= perPage
+                    ? prefix
+                    : prefix + " " + juce::String(pageNumber);
+                ++pageNumber;
+                addGrid(4, name, std::move(columns), ZoneGridPage::RowMode::partials);
+                columns.clear();
+            };
+            for (const auto& parameter : info.parameters) {
+                columns.push_back({ block, parameter.offset, {}, 94 });
+                if (static_cast<int>(columns.size()) == perPage)
+                    flush();
+            }
+            flush();
+        };
+
+        addPartialPages(Block::tonePartial, "Partial", 11);
+        addPartialPages(Block::pitchEnv, "Pitch Env", 11);
+        addPartialPages(Block::filterEnv, "Filter Env", 11);
+        addPartialPages(Block::ampEnv, "Amp Env", 11);
+        addPartialPages(Block::partialLfo, "LFO", 11);
+        addPartialPages(Block::partialEq, "Partial EQ", 11);
+    }
+
     // SELECTED ZONE keeps the original large-knob page; it has no component.
-    pages.push_back({ 4, "Knobs", nullptr, {} });
+    pages.push_back({ 5, "Knobs", nullptr, {} });
 
     setActiveTopTab(activeTopTab);
 }
@@ -432,6 +471,11 @@ void Fantom0EditorAudioProcessorEditor::setActiveTopTab(int index)
 {
     activeTopTab = juce::jlimit(0, kTopTabCount - 1, index);
     activeSubTab = 0;
+
+    // The tone blocks are about 2 KB and only these pages need them, so they
+    // are read when the tab is opened rather than on every Pull.
+    if (activeTopTab == 4 && !processor.selectedZoneToneLoaded())
+        processor.pullSelectedZoneTone();
 
     subTabButtons.clear();
     const auto indices = pageIndicesForTopTab(activeTopTab);
@@ -610,15 +654,29 @@ void Fantom0EditorAudioProcessorEditor::resized()
             button.setBounds(strip.removeFromLeft(width).reduced(1, 0));
     }
     area.removeFromTop(3);
-    subTabStrip = area.removeFromTop(26);
-    if (!subTabButtons.empty()) {
-        auto strip = subTabStrip;
-        const auto width = strip.getWidth() / static_cast<int>(subTabButtons.size());
-        for (auto& button : subTabButtons)
-            button->setBounds(strip.removeFromLeft(width).reduced(1, 0));
+    // The Tone area has far more pages than the others; one row of tabs would
+    // squeeze them to unreadable slivers, so the strip wraps instead.
+    constexpr int kMaxTabsPerRow = 9;
+    constexpr int kSubTabRowHeight = 26;
+    const auto subTabCount = static_cast<int>(subTabButtons.size());
+    const auto subTabRows = subTabCount <= kMaxTabsPerRow
+        ? 1
+        : (subTabCount + kMaxTabsPerRow - 1) / kMaxTabsPerRow;
+    subTabStrip = area.removeFromTop(kSubTabRowHeight * subTabRows);
+    if (subTabCount > 0) {
+        const auto perRow = (subTabCount + subTabRows - 1) / subTabRows;
+        for (int index = 0; index < subTabCount; ++index) {
+            const auto row = index / perRow;
+            const auto column = index % perRow;
+            const auto width = subTabStrip.getWidth() / perRow;
+            subTabButtons[static_cast<std::size_t>(index)]->setBounds(
+                juce::Rectangle<int> { subTabStrip.getX() + column * width,
+                                       subTabStrip.getY() + row * kSubTabRowHeight,
+                                       width, kSubTabRowHeight }.reduced(1, 1));
+        }
     }
 
-    editorPanel = area.removeFromTop(556);
+    editorPanel = area.removeFromTop(juce::jmax(300, area.getHeight() - 232));
     layOutTabContent();
 
     auto editor = editorPanel.reduced(12);

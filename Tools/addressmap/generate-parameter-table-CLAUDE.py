@@ -3,9 +3,16 @@ import json, sys
 
 data = json.load(open(sys.argv[1]))
 out = sys.argv[2]
-WANTED = ['Scene Zone', 'Zone EQ', 'Zone Control', 'Scene Common', 'Reverb', 'Chorus']
+WANTED = ['Scene Zone', 'Zone EQ', 'Zone Control', 'Scene Common', 'Reverb', 'Chorus',
+          'Tone Common', 'Tone PMT(Partial Mix Table)', 'Tone Partial',
+          'Partial Pitch Env', 'Partial Filter Env', 'Partial Amp Env',
+          'Partial LFO', 'Partial EQ']
 IDENT = {'Scene Zone': 'kSceneZone', 'Zone EQ': 'kZoneEq', 'Zone Control': 'kZoneControl',
-         'Scene Common': 'kSceneCommon', 'Reverb': 'kReverb', 'Chorus': 'kChorus'}
+         'Scene Common': 'kSceneCommon', 'Reverb': 'kReverb', 'Chorus': 'kChorus',
+         'Tone Common': 'kToneCommon', 'Tone PMT(Partial Mix Table)': 'kTonePmt',
+         'Tone Partial': 'kTonePartial', 'Partial Pitch Env': 'kPitchEnv',
+         'Partial Filter Env': 'kFilterEnv', 'Partial Amp Env': 'kAmpEnv',
+         'Partial LFO': 'kPartialLfo', 'Partial EQ': 'kPartialEq'}
 
 def offset_value(text):
     # Roland offsets are base-128 digits: "01 12" is 1*128 + 0x12.

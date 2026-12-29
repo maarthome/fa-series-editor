@@ -74,12 +74,19 @@ juce::String shortHeading(std::string_view name)
 } // namespace
 
 ZoneGridPage::ZoneGridPage(Fantom0EditorAudioProcessor& processorIn,
-                           std::vector<Column> columnsIn)
-    : processor(processorIn), columns(std::move(columnsIn))
+                           std::vector<Column> columnsIn,
+                           RowMode rowModeIn)
+    : processor(processorIn),
+      rowMode(rowModeIn),
+      rowCount(rowModeIn == RowMode::zones ? 16 : fantom0::blocks::kPartialCount),
+      columns(std::move(columnsIn))
 {
-    for (int zone = 0; zone < 16; ++zone) {
-        auto& label = zoneLabels[static_cast<std::size_t>(zone)];
-        label.setText(juce::String(zone + 1), juce::dontSendNotification);
+    for (int row = 0; row < rowCount; ++row) {
+        auto& label = rowLabels[static_cast<std::size_t>(row)];
+        label.setText(rowMode == RowMode::zones
+                          ? juce::String(row + 1)
+                          : "P" + juce::String(row + 1),
+                      juce::dontSendNotification);
         label.setJustificationType(juce::Justification::centredRight);
         label.setColour(juce::Label::textColourId, juce::Colour(kZoneText));
         label.setFont(juce::FontOptions(13.0f));
@@ -97,8 +104,8 @@ ZoneGridPage::ZoneGridPage(Fantom0EditorAudioProcessor& processorIn,
             ? column.heading
             : (found != info.parameters.end() ? shortHeading(found->name) : juce::String("?")));
 
-        for (int zone = 0; zone < 16; ++zone)
-            buildCell(column, zone);
+        for (int row = 0; row < rowCount; ++row)
+            buildCell(column, row);
     }
 
     refresh();
@@ -106,7 +113,17 @@ ZoneGridPage::ZoneGridPage(Fantom0EditorAudioProcessor& processorIn,
 
 ZoneGridPage::~ZoneGridPage() = default;
 
-void ZoneGridPage::buildCell(const Column& column, int zone)
+int ZoneGridPage::zoneFor(int row) const
+{
+    return rowMode == RowMode::zones ? row : processor.selectedZoneIndex();
+}
+
+int ZoneGridPage::partialFor(int row) const noexcept
+{
+    return rowMode == RowMode::zones ? 0 : row;
+}
+
+void ZoneGridPage::buildCell(const Column& column, int row)
 {
     const auto info = fantom0::blocks::blockInfo(column.block);
     const auto found = std::find_if(
@@ -120,7 +137,7 @@ void ZoneGridPage::buildCell(const Column& column, int zone)
     auto cell = std::make_unique<Cell>();
     cell->parameter = &(*found);
     cell->block = column.block;
-    cell->zone = zone;
+    cell->row = row;
 
     const auto labels = valueLabels(found->labels);
     const auto span = found->maximum - found->minimum + 1;
@@ -132,9 +149,10 @@ void ZoneGridPage::buildCell(const Column& column, int zone)
         cell->combo.onChange = [this, raw = cell.get()] {
             if (!loading && raw->combo.getSelectedId() > 0)
                 processor.writeSceneParameter(
-                    raw->block, raw->zone, raw->parameter->offset,
+                    raw->block, zoneFor(raw->row), raw->parameter->offset,
                     raw->parameter->byteCount,
-                    raw->parameter->minimum + raw->combo.getSelectedId() - 1);
+                    raw->parameter->minimum + raw->combo.getSelectedId() - 1,
+                    partialFor(raw->row));
         };
         addAndMakeVisible(cell->combo);
     } else {
@@ -161,8 +179,9 @@ void ZoneGridPage::buildCell(const Column& column, int zone)
         cell->slider.onValueChange = [this, raw = cell.get()] {
             if (!loading)
                 processor.writeSceneParameter(
-                    raw->block, raw->zone, raw->parameter->offset,
-                    raw->parameter->byteCount, static_cast<int>(raw->slider.getValue()));
+                    raw->block, zoneFor(raw->row), raw->parameter->offset,
+                    raw->parameter->byteCount, static_cast<int>(raw->slider.getValue()),
+                    partialFor(raw->row));
         };
         addAndMakeVisible(cell->slider);
     }
@@ -174,9 +193,11 @@ void ZoneGridPage::refresh()
 {
     loading = true;
     for (auto& cell : cells) {
-        const auto valid = processor.sceneBlockValid(cell->block, cell->zone);
+        const auto zone = zoneFor(cell->row);
+        const auto partial = partialFor(cell->row);
+        const auto valid = processor.sceneBlockValid(cell->block, zone, partial);
         const auto value = processor.sceneParameterValue(
-            cell->block, cell->zone, cell->parameter->offset, cell->parameter->byteCount);
+            cell->block, zone, cell->parameter->offset, cell->parameter->byteCount, partial);
 
         if (cell->usesCombo) {
             const auto item = value - cell->parameter->minimum + 1;
@@ -197,20 +218,20 @@ void ZoneGridPage::resized()
     area.removeFromTop(kHeaderHeight);
 
     const auto rowsTop = area.getY();
-    for (int zone = 0; zone < 16; ++zone) {
-        zoneLabels[static_cast<std::size_t>(zone)].setBounds(
-            area.getX(), rowsTop + zone * kRowHeight, kZoneColumnWidth - 8, kRowHeight);
+    for (int row = 0; row < rowCount; ++row) {
+        rowLabels[static_cast<std::size_t>(row)].setBounds(
+            area.getX(), rowsTop + row * kRowHeight, kZoneColumnWidth - 8, kRowHeight);
     }
 
     std::size_t cellIndex = 0;
     auto x = area.getX() + kZoneColumnWidth;
     for (const auto& column : columns) {
-        for (int zone = 0; zone < 16; ++zone) {
+        for (int row = 0; row < rowCount; ++row) {
             if (cellIndex >= cells.size())
                 break;
             auto& cell = cells[cellIndex++];
             const juce::Rectangle<int> bounds {
-                x, rowsTop + zone * kRowHeight, column.width - 4, kRowHeight - 4
+                x, rowsTop + row * kRowHeight, column.width - 4, kRowHeight - 4
             };
             if (cell->usesCombo)
                 cell->combo.setBounds(bounds);
@@ -232,15 +253,16 @@ void ZoneGridPage::paint(juce::Graphics& graphics)
     auto header = area.removeFromTop(kHeaderHeight);
 
     // Alternate row shading, which is what makes a 16-row grid readable.
-    for (int zone = 0; zone < 16; zone += 2) {
+    for (int row = 0; row < rowCount; row += 2) {
         graphics.setColour(juce::Colour(kRowStripe));
-        graphics.fillRect(area.getX(), area.getY() + zone * kRowHeight,
+        graphics.fillRect(area.getX(), area.getY() + row * kRowHeight,
                           area.getWidth(), kRowHeight);
     }
 
     graphics.setFont(juce::FontOptions(11.0f, juce::Font::bold));
     graphics.setColour(juce::Colour(kHeadingText));
-    graphics.drawText("ZONE", header.getX(), header.getY(),
+    graphics.drawText(rowMode == RowMode::zones ? "ZONE" : "PARTIAL",
+                      header.getX(), header.getY(),
                       kZoneColumnWidth - 8, header.getHeight(),
                       juce::Justification::centredRight);
 

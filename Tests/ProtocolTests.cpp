@@ -324,9 +324,12 @@ void testSceneBlocks(TestRunner& tests)
     }
 
     // Every generated parameter must fit inside the block it belongs to.
-    const std::array<BlockId, 6> all {
+    const std::array<BlockId, 14> all {
         BlockId::zone, BlockId::zoneEq, BlockId::zoneControl,
-        BlockId::sceneCommon, BlockId::reverb, BlockId::chorus
+        BlockId::sceneCommon, BlockId::reverb, BlockId::chorus,
+        BlockId::toneCommon, BlockId::tonePmt, BlockId::tonePartial,
+        BlockId::pitchEnv, BlockId::filterEnv, BlockId::ampEnv,
+        BlockId::partialLfo, BlockId::partialEq
     };
     for (const auto id : all) {
         const auto info = blockInfo(id);
@@ -336,6 +339,81 @@ void testSceneBlocks(TestRunner& tests)
                 fits = false;
         }
         tests.expect(fits, "every parameter fits inside its block");
+    }
+
+    // Tone addresses, straight from the Z-Core Tone offset table in the MIDI
+    // implementation. A wrong byte here writes into a neighbouring block of
+    // the instrument, so each one is pinned rather than trusted.
+    const auto addressIs = [&tests](BlockId id, int zone, int partial,
+                                    Byte b0, Byte b1, Byte b2, Byte b3,
+                                    const char* what) {
+        const auto address = blockAddress(id, static_cast<std::size_t>(zone),
+                                          static_cast<std::size_t>(partial));
+        tests.expect(address == Address { b0, b1, b2, b3 }, what);
+    };
+
+    addressIs(BlockId::toneCommon, 0, 0, 0x02, 0x10, 0x00, 0x00,
+              "zone 1 Tone Common is at 02 10 00 00");
+    addressIs(BlockId::toneCommon, 15, 0, 0x02, 0x1F, 0x00, 0x00,
+              "zone 16 Tone Common is at 02 1F 00 00");
+    addressIs(BlockId::tonePmt, 0, 0, 0x02, 0x10, 0x10, 0x00,
+              "Tone PMT is at offset 00 10 00");
+    addressIs(BlockId::tonePartial, 0, 0, 0x02, 0x10, 0x20, 0x00,
+              "partial 1 is at offset 00 20 00");
+    addressIs(BlockId::tonePartial, 0, 3, 0x02, 0x10, 0x23, 0x00,
+              "partial 4 is at offset 00 23 00");
+    addressIs(BlockId::pitchEnv, 0, 0, 0x02, 0x10, 0x24, 0x00,
+              "pitch env 1 is at offset 00 24 00");
+    addressIs(BlockId::pitchEnv, 0, 3, 0x02, 0x10, 0x27, 0x00,
+              "pitch env 4 is at offset 00 27 00");
+    addressIs(BlockId::filterEnv, 0, 0, 0x02, 0x10, 0x28, 0x00,
+              "filter env 1 is at offset 00 28 00");
+    addressIs(BlockId::filterEnv, 0, 3, 0x02, 0x10, 0x2B, 0x00,
+              "filter env 4 is at offset 00 2B 00");
+    addressIs(BlockId::ampEnv, 0, 0, 0x02, 0x10, 0x2C, 0x00,
+              "amp env 1 is at offset 00 2C 00");
+    addressIs(BlockId::ampEnv, 0, 3, 0x02, 0x10, 0x2F, 0x00,
+              "amp env 4 is at offset 00 2F 00");
+    // The LFO takes two slots per partial, so partial 2 is 32 and not 31.
+    addressIs(BlockId::partialLfo, 0, 0, 0x02, 0x10, 0x30, 0x00,
+              "LFO 1 is at offset 00 30 00");
+    addressIs(BlockId::partialLfo, 0, 1, 0x02, 0x10, 0x32, 0x00,
+              "LFO 2 is at offset 00 32 00");
+    addressIs(BlockId::partialLfo, 0, 3, 0x02, 0x10, 0x36, 0x00,
+              "LFO 4 is at offset 00 36 00");
+    addressIs(BlockId::partialEq, 0, 0, 0x02, 0x10, 0x38, 0x00,
+              "partial EQ 1 is at offset 00 38 00");
+    addressIs(BlockId::partialEq, 0, 3, 0x02, 0x10, 0x3B, 0x00,
+              "partial EQ 4 is at offset 00 3B 00");
+    addressIs(BlockId::partialEq, 15, 3, 0x02, 0x1F, 0x3B, 0x00,
+              "zone 16 partial EQ 4 is at 02 1F 3B 00");
+
+    // Scene blocks must not have moved while the tone blocks were added.
+    addressIs(BlockId::zone, 0, 0, 0x02, 0x00, 0x10, 0x00,
+              "zone 1 Scene Zone is still at 02 00 10 00");
+    addressIs(BlockId::sceneCommon, 7, 2, 0x02, 0x00, 0x00, 0x00,
+              "Scene Common ignores zone and partial");
+
+    // No two blocks of one zone's tone may overlap.
+    {
+        const std::array<BlockId, 6> partialBlocks {
+            BlockId::tonePartial, BlockId::pitchEnv, BlockId::filterEnv,
+            BlockId::ampEnv, BlockId::partialLfo, BlockId::partialEq
+        };
+        bool distinct = true;
+        std::set<std::uint32_t> seen;
+        for (const auto id : partialBlocks) {
+            for (int partial = 0; partial < fantom0::blocks::kPartialCount; ++partial) {
+                const auto address = blockAddress(id, 0, static_cast<std::size_t>(partial));
+                if (!seen.insert(address.value()).second)
+                    distinct = false;
+            }
+        }
+        if (!seen.insert(blockAddress(BlockId::toneCommon, 0).value()).second)
+            distinct = false;
+        if (!seen.insert(blockAddress(BlockId::tonePmt, 0).value()).second)
+            distinct = false;
+        tests.expect(distinct, "the 26 blocks of one tone all have different addresses");
     }
 }
 

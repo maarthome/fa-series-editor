@@ -89,7 +89,7 @@ private:
         std::function<void()> refresh;
     };
 
-    static constexpr int kTopTabCount = 5;
+    static constexpr int kTopTabCount = 6;
     std::array<juce::TextButton, kTopTabCount> topTabButtons;
     std::vector<std::unique_ptr<juce::TextButton>> subTabButtons;
     std::vector<Page> pages;

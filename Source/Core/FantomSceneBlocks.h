@@ -23,49 +23,121 @@ enum class BlockId {
     zoneControl,
     sceneCommon,
     reverb,
-    chorus
+    chorus,
+    // Temporary Z-Core Tone of a zone, at 02 (10+zone) xx 00.
+    toneCommon,
+    tonePmt,
+    tonePartial,
+    pitchEnv,
+    filterEnv,
+    ampEnv,
+    partialLfo,
+    partialEq
 };
+
+// Where a block lives, which decides how its address is built.
+//   scene    one per Scene            02 00 base    00
+//   zone     one per zone in a Scene  02 00 base+z  00
+//   tone     one per zone's tone      02 10+z base  00
+//   partial  one per partial of that  02 10+z base+p*stride 00
+enum class Scope { scene, zone, tone, partial };
+
+inline constexpr int kPartialCount = 4;
 
 struct BlockInfo final {
     BlockId id {};
     std::string_view name;
-    bool perZone {};
+    Scope scope {};
     // Third address byte of zone 1, or of the block itself when it is scene
     // scoped. Zones step this byte by one, as Scene Zone 02 00 10 00 to
     // 02 00 1F 00 does.
     protocol::Byte baseByte {};
     std::uint32_t blockSize {};
     std::span<const params::Parameter> parameters;
+    // Partial blocks repeat at this stride. Partial LFO takes two slots per
+    // partial (02 10 30 00, 02 10 32 00, ...), the rest take one.
+    protocol::Byte partialStride { 1 };
+
+    [[nodiscard]] bool perZone() const noexcept
+    {
+        return scope != Scope::scene;
+    }
 };
 
 [[nodiscard]] inline BlockInfo blockInfo(BlockId id) noexcept
 {
     switch (id) {
     case BlockId::zone:
-        return { id, "Zone", true, 0x10, params::kSceneZoneSize, params::kSceneZone };
+        return { id, "Zone", Scope::zone, 0x10, params::kSceneZoneSize, params::kSceneZone };
     case BlockId::zoneEq:
-        return { id, "Zone EQ", true, 0x20, params::kZoneEqSize, params::kZoneEq };
+        return { id, "Zone EQ", Scope::zone, 0x20, params::kZoneEqSize, params::kZoneEq };
     case BlockId::zoneControl:
-        return { id, "Zone Control", true, 0x30, params::kZoneControlSize, params::kZoneControl };
+        return { id, "Zone Control", Scope::zone, 0x30,
+                 params::kZoneControlSize, params::kZoneControl };
     case BlockId::sceneCommon:
-        return { id, "Scene Common", false, 0x00, params::kSceneCommonSize, params::kSceneCommon };
+        return { id, "Scene Common", Scope::scene, 0x00,
+                 params::kSceneCommonSize, params::kSceneCommon };
     case BlockId::reverb:
-        return { id, "Reverb", false, 0x03, params::kReverbSize, params::kReverb };
+        return { id, "Reverb", Scope::scene, 0x03, params::kReverbSize, params::kReverb };
     case BlockId::chorus:
-        return { id, "Chorus", false, 0x02, params::kChorusSize, params::kChorus };
+        return { id, "Chorus", Scope::scene, 0x02, params::kChorusSize, params::kChorus };
+    case BlockId::toneCommon:
+        return { id, "Tone Common", Scope::tone, 0x00,
+                 params::kToneCommonSize, params::kToneCommon };
+    case BlockId::tonePmt:
+        return { id, "Partial Mix Table", Scope::tone, 0x10,
+                 params::kTonePmtSize, params::kTonePmt };
+    case BlockId::tonePartial:
+        return { id, "Partial", Scope::partial, 0x20,
+                 params::kTonePartialSize, params::kTonePartial, 1 };
+    case BlockId::pitchEnv:
+        return { id, "Pitch Env", Scope::partial, 0x24,
+                 params::kPitchEnvSize, params::kPitchEnv, 1 };
+    case BlockId::filterEnv:
+        return { id, "Filter Env", Scope::partial, 0x28,
+                 params::kFilterEnvSize, params::kFilterEnv, 1 };
+    case BlockId::ampEnv:
+        return { id, "Amp Env", Scope::partial, 0x2C,
+                 params::kAmpEnvSize, params::kAmpEnv, 1 };
+    case BlockId::partialLfo:
+        return { id, "LFO", Scope::partial, 0x30,
+                 params::kPartialLfoSize, params::kPartialLfo, 2 };
+    case BlockId::partialEq:
+        return { id, "Partial EQ", Scope::partial, 0x38,
+                 params::kPartialEqSize, params::kPartialEq, 1 };
     }
 
-    return { BlockId::zone, "Zone", true, 0x10, params::kSceneZoneSize, params::kSceneZone };
+    return { BlockId::zone, "Zone", Scope::zone, 0x10,
+             params::kSceneZoneSize, params::kSceneZone };
 }
 
-// Start address of a block. zoneIndex0 is ignored for scene-scoped blocks.
-[[nodiscard]] inline Address blockAddress(BlockId id, std::size_t zoneIndex0 = 0)
+// Start address of a block. zoneIndex0 is ignored for scene-scoped blocks, and
+// partialIndex0 for everything but partial-scoped ones.
+[[nodiscard]] inline Address blockAddress(BlockId id,
+                                          std::size_t zoneIndex0 = 0,
+                                          std::size_t partialIndex0 = 0)
 {
     const auto info = blockInfo(id);
-    const auto third = info.perZone
-        ? static_cast<protocol::Byte>(info.baseByte + (zoneIndex0 & 0x0F))
-        : info.baseByte;
-    return Address { 0x02, 0x00, third, 0x00 };
+    const auto zone = static_cast<protocol::Byte>(zoneIndex0 & 0x0F);
+    const auto partial = static_cast<protocol::Byte>(
+        partialIndex0 < kPartialCount ? partialIndex0 : 0);
+
+    switch (info.scope) {
+    case Scope::scene:
+        return Address { 0x02, 0x00, info.baseByte, 0x00 };
+    case Scope::zone:
+        return Address { 0x02, 0x00, static_cast<protocol::Byte>(info.baseByte + zone), 0x00 };
+    case Scope::tone:
+        return Address { 0x02, static_cast<protocol::Byte>(0x10 + zone), info.baseByte, 0x00 };
+    case Scope::partial:
+        return Address {
+            0x02,
+            static_cast<protocol::Byte>(0x10 + zone),
+            static_cast<protocol::Byte>(info.baseByte + partial * info.partialStride),
+            0x00
+        };
+    }
+    return Address { 0x02, 0x00, info.baseByte, 0x00 };
 }
 
 [[nodiscard]] inline Address blockSizeAddress(BlockId id)
